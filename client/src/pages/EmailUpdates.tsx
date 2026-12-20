@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../hooks/useApi";
@@ -20,7 +20,11 @@ type EmailItem = {
 };
 
 type Inbox = {
-  connection: { account: string; lastSyncedAt: string | null } | null;
+  connection: {
+    discovery: boolean;
+    account: string;
+    lastSyncedAt: string | null;
+  } | null;
   pending: number;
   items: EmailItem[];
 };
@@ -55,7 +59,7 @@ export default function EmailUpdates() {
   const [statusChange, setStatusChange] = useState(false);
   const [event, setEvent] = useState<{
     application: Application;
-    category: "OA" | "Interview";
+    category: "OA" | "Interview" | "Other";
   }>();
   const applications = useQuery({
     queryKey: ["email-applications", api.userId, search],
@@ -88,6 +92,7 @@ export default function EmailUpdates() {
         await api.post("/email-updates/callback", callback);
         history.replaceState(history.state, "", location.pathname);
         setCallback({ code: null, state: null, denied: false });
+        void qc.invalidateQueries({ queryKey: ["gmail-refresh", api.userId] });
       } else if (operation === "disconnect") {
         await api.remove("/email-updates/connection");
         setSyncResult("");
@@ -118,9 +123,15 @@ export default function EmailUpdates() {
         if (
           operation === "schedule" &&
           chosen &&
-          (item.category === "OA" || item.category === "Interview")
+          (item.category === "OA" ||
+            item.category === "Interview" ||
+            item.category === "Documents requested")
         )
-          setEvent({ application: chosen, category: item.category });
+          setEvent({
+            application: chosen,
+            category:
+              item.category === "Documents requested" ? "Other" : item.category,
+          });
         setItem(undefined);
       }
     },
@@ -141,18 +152,36 @@ export default function EmailUpdates() {
     },
   });
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (api.userId && callback.code && callback.state && !started.current) {
+      started.current = true;
+      history.replaceState(history.state, "", location.pathname);
+      action.mutate("callback");
+    }
+  }, [action, callback, api.userId]);
+  const discovery = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      await api.post("/email-updates/discovery", {
+        account: inbox.data?.connection?.account,
+        enabled,
+      });
+      await inbox.refetch();
+      action.mutate("sync");
+    },
+  });
   return (
     <>
       <div className="page-heading">
         <div>
           <h1>Email updates</h1>
-          <p>Review recruiting messages labeled Careerpath in Gmail.</p>
+          <p>Review recruiting messages before updating your applications.</p>
         </div>
         <Link to="/dashboard">Back to Overview</Link>
       </div>
       <section className="card">
         <p>
-          Google grants read-only mailbox access. Careerpath syncs only the
+          Google grants read-only mailbox access. Careerpath defaults to the
           Careerpath label and stores sender, subject, date and review details.
         </p>
         {callback.denied && (
@@ -163,9 +192,9 @@ export default function EmailUpdates() {
         {callback.code && callback.state ? (
           <button
             disabled={action.isPending}
-            onClick={() => action.mutate("callback")}
+            onClick={() => action.mutate("connect")}
           >
-            Finish connecting Gmail
+            {action.isPending ? "Connecting Gmail…" : "Retry connection"}
           </button>
         ) : inbox.data?.connection ? (
           <>
@@ -208,7 +237,35 @@ export default function EmailUpdates() {
           </button>
         )}
         {inbox.data?.connection && (
-          <GmailLabelGuide account={inbox.data.connection.account} />
+          <section className="card">
+            <h2>Automatic sync</h2>
+            <p>
+              Every 15 minutes while active and daily when scheduled. Sync
+              covers the last 30 days.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                disabled={discovery.isPending || action.isPending}
+                checked={inbox.data.connection.discovery}
+                onChange={(e) => discovery.mutate(e.target.checked)}
+              />{" "}
+              Search beyond the Careerpath label for recruiting emails in{" "}
+              {inbox.data.connection.account}
+            </label>
+            <p>
+              Search uses senders, subjects and message snippets. Only review
+              details are saved. Turning this off restores label-only sync.
+            </p>
+            {discovery.isError && (
+              <p role="alert">
+                Could not change discovery. Refresh and try again.
+              </p>
+            )}
+            {!inbox.data.connection.discovery && (
+              <GmailLabelGuide account={inbox.data.connection.account} />
+            )}
+          </section>
         )}
         {syncResult && <p role="status">{syncResult}</p>}
         {action.error && <p role="alert">{errorMessage(action.error)}</p>}
@@ -303,7 +360,8 @@ export default function EmailUpdates() {
                         Link to application
                       </button>
                       {(item.category === "OA" ||
-                        item.category === "Interview") && (
+                        item.category === "Interview" ||
+                        item.category === "Documents requested") && (
                         <button
                           disabled={!application.data || action.isPending}
                           onClick={() => action.mutate("schedule")}

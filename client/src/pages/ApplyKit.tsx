@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Plus } from "lucide-react";
@@ -34,10 +34,20 @@ export default function ApplyKit() {
   const api = useApi(),
     qc = useQueryClient();
   const queryKey = ["apply-kit", api.userId];
-  const kit = useQuery({ queryKey, queryFn: () => api.get<Kit>("/apply-kit") });
+  const kit = useQuery({
+    queryKey,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: true,
+    queryFn: () => api.get<Kit>("/apply-kit"),
+  });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | undefined>(() => {
+    const prompt = new URLSearchParams(location.hash.slice(1)).get("question");
+    return prompt
+      ? { prompt: prompt.slice(0, 300), answer: "", category: "General" }
+      : undefined;
+  });
   const [remove, setRemove] = useState<Entry>();
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
@@ -132,23 +142,36 @@ export default function ApplyKit() {
     }
   }
 
-  async function copyAutofillData() {
-    try {
-      await navigator.clipboard.writeText(
-        JSON.stringify({
-          format: "careerpath-apply-kit",
-          version: 1,
-          careerpathOrigin: window.location.origin,
-          entries: entries.map(({ starterKey, prompt, answer }) => ({
-            starterKey,
-            prompt,
-            answer,
-            review: starters.some(
-              (starter) => starter.starterKey === starterKey && starter.review,
-            ),
-          })),
+  function exportData() {
+    return JSON.stringify({
+      format: "careerpath-apply-kit",
+      version: 1,
+      careerpathOrigin: window.location.origin,
+      entries: entries.map(({ starterKey, prompt, answer }) => ({
+        starterKey,
+        prompt,
+        answer,
+        review: starters.some(
+          (starter) => starter.starterKey === starterKey && starter.review,
+        ),
+      })),
+    });
+  }
+  useEffect(() => {
+    function request() {
+      if (!kit.data || kit.isError) return;
+      window.dispatchEvent(
+        new CustomEvent("careerpath-response", {
+          detail: JSON.stringify({ owner: api.userId, data: exportData() }),
         }),
       );
+    }
+    window.addEventListener("careerpath-request", request);
+    return () => window.removeEventListener("careerpath-request", request);
+  });
+  async function copyAutofillData() {
+    try {
+      await navigator.clipboard.writeText(exportData());
       setNotice(
         "Autofill data copied. Paste it only into the Careerpath extension.",
       );

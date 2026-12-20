@@ -33,6 +33,12 @@ function receiptFromFragment() {
       typeof value.confirmedAt === "string"
     )
       return {
+        salary: new URLSearchParams(location.hash.slice(1))
+          .get("salary")
+          ?.slice(0, 100),
+        jobDescription: new URLSearchParams(location.hash.slice(1))
+          .get("description")
+          ?.slice(0, 20000),
         excerpt: value.excerpt,
         sourceUrl: value.sourceUrl,
         confirmedAt: value.confirmedAt,
@@ -47,7 +53,8 @@ export default function Applications() {
     if (!initialReceipt) return;
     const url = new URL(window.location.href),
       fragment = new URLSearchParams(url.hash.slice(1));
-    fragment.delete("receipt");
+    for (const key of ["receipt", "salary", "description"])
+      fragment.delete(key);
     url.hash = fragment.toString();
     window.history.replaceState(window.history.state, "", url);
   }, [initialReceipt]);
@@ -402,10 +409,20 @@ export default function Applications() {
         <AddApplicationModal
           application={editing}
           initialJobLink={recordLink ?? undefined}
-          initialReceipt={recordLink ? initialReceipt : undefined}
+          initialReceipt={
+            recordLink && initialReceipt
+              ? {
+                  excerpt: initialReceipt.excerpt,
+                  confirmedAt: initialReceipt.confirmedAt,
+                  sourceUrl: initialReceipt.sourceUrl,
+                }
+              : undefined
+          }
           initialDetails={
             recordLink
               ? {
+                  salary: initialReceipt?.salary,
+                  jobDescription: initialReceipt?.jobDescription,
                   company: params.get("record-company") ?? "",
                   role: params.get("record-role") ?? "",
                   location: params.get("record-location") ?? "",

@@ -82,6 +82,58 @@ export default function Dashboard() {
         <ErrorState error={query.error} retry={() => query.refetch()} />
       ) : (
         <>
+          <div className="section-kicker">
+            <h2>Today’s priorities</h2>
+            <p>
+              What needs attention now · Independent of the analytics date range
+            </p>
+          </div>
+          <div className="below-grid">
+            <section className="card">
+              <div className="section-heading">
+                <h2>
+                  Needs attention{" "}
+                  <span className="count">{query.data.attentionCount}</span>
+                </h2>
+              </div>
+              <p className="muted">
+                Due reminders and overdue unfinished events
+              </p>
+              <EventList
+                items={query.data.attention}
+                onEdit={setEventEditing}
+                empty="You're all caught up. No event reminders need attention."
+              />
+              {query.data.attentionCount > query.data.attention.length && (
+                <Link to="/calendar?view=attention">
+                  View all {query.data.attentionCount} events needing attention
+                  →
+                </Link>
+              )}
+            </section>
+            <section className="card">
+              <div className="section-heading">
+                <h2>
+                  Upcoming events{" "}
+                  <span className="count">{query.data.upcomingCount}</span>
+                </h2>
+                <Link to="/calendar">View calendar →</Link>
+              </div>
+              <p className="muted">Your next seven days</p>
+              <EventList items={query.data.upcoming} onEdit={setEventEditing} />
+            </section>
+            <section className="card">
+              <h2>Recruiting inbox</h2>
+              <p>
+                Check interview requests, assessment deadlines and missing
+                documents.
+              </p>
+              <Link to="/email-updates">
+                Review messages ({emailUpdates.data?.pending ?? 0}) →
+              </Link>
+            </section>
+            <GhostReview count={query.data.ghostCount} />
+          </div>
           <div className="section-heading overview-heading">
             <h2>Application analytics</h2>
             <label className="inline-label">
@@ -186,48 +238,20 @@ export default function Dashboard() {
               )}
             </section>
           </div>
-          <div className="section-kicker">
-            <h2>Your action center</h2>
+          <details className="card">
+            <summary>Search insights · Response rates</summary>
             <p>
-              What needs attention now · Independent of the analytics date range
+              Current status counts, including rejections. Source is the saved
+              link domain.
             </p>
-          </div>
-          <div className="below-grid">
-            <section className="card">
-              <div className="section-heading">
-                <h2>
-                  Needs attention{" "}
-                  <span className="count">{query.data.attentionCount}</span>
-                </h2>
-              </div>
-              <p className="muted">
-                Due reminders and overdue unfinished events
+            {query.data.insights?.map((i) => (
+              <p key={i.topic + i.name} style={{ overflowWrap: "anywhere" }}>
+                {i.topic} · {i.name} —{" "}
+                <strong>{Math.round((100 * i.responses) / i.total)}%</strong> (
+                {i.responses} of {i.total})
               </p>
-              <EventList
-                items={query.data.attention}
-                onEdit={setEventEditing}
-                empty="You're all caught up. No event reminders need attention."
-              />
-              {query.data.attentionCount > query.data.attention.length && (
-                <Link to="/calendar?view=attention">
-                  View all {query.data.attentionCount} events needing attention
-                  →
-                </Link>
-              )}
-            </section>
-            <section className="card">
-              <div className="section-heading">
-                <h2>
-                  Upcoming events{" "}
-                  <span className="count">{query.data.upcomingCount}</span>
-                </h2>
-                <Link to="/calendar">View calendar →</Link>
-              </div>
-              <p className="muted">Your next seven days</p>
-              <EventList items={query.data.upcoming} onEdit={setEventEditing} />
-            </section>
-            <GhostReview count={query.data.ghostCount} />
-          </div>
+            ))}
+          </details>
         </>
       )}
       {eventEditing !== undefined && (

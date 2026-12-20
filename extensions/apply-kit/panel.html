@@ -10,9 +10,12 @@
       <h1>Careerpath Apply Kit</h1>
       <p>Review saved answers for this application.</p>
     </header>
-    <main>
+    <main><details><summary>Saved jobs</summary><div id="saved-jobs"></div></details>
       <section class="card">
-        <div id="import">
+        <button id="connect-kit">Connect Careerpath</button>
+<p>Keep your signed-in Apply Kit tab open to refresh answers on scans. Forget clears this session.</p>
+<label><input id="automatic-profile" type="checkbox"> Fill clear profile matches on this tab after scanning</label>
+<div id="import">
           <label for="bundle">Paste autofill data from Careerpath</label>
           <textarea
             id="bundle"
@@ -74,7 +77,7 @@
           ><input id="confirmed" type="checkbox" /> The employer confirmed
           submission</label
         >
-        <button id="record" type="button" disabled>
+        <button id="later" type="button">Save for later</button><button id="record" type="button" disabled>
           Check Careerpath for duplicates
         </button>
       </details>

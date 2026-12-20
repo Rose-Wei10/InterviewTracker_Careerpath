@@ -272,7 +272,7 @@ test("plain-text rate limits explain when to retry", async ({ page }) => {
   );
 });
 
-test("pastel workspace puts metrics and funnel above reminders in both themes", async ({
+test("pastel workspace puts priorities above the funnel in both themes", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -290,7 +290,7 @@ test("pastel workspace puts metrics and funnel above reminders in both themes", 
     "Response rate",
   ]);
   const funnel = page.getByRole("heading", { name: "Your application funnel" });
-  expect((await funnel.boundingBox())!.y).toBeLessThan(
+  expect((await funnel.boundingBox())!.y).toBeGreaterThan(
     (await attention.boundingBox())!.y,
   );
   await expect(

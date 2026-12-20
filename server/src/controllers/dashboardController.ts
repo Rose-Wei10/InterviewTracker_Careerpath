@@ -53,7 +53,44 @@ export async function getDashboardStats(req: Request, res: Response) {
     0,
   );
   // Current status proxies: rejected records may have interviewed; no invented historical conversion.
+  const records = await prisma.jobApplication.findMany({
+    where,
+    select: {
+      role: true,
+      jobLink: true,
+      status: true,
+      resume: { select: { name: true } },
+    },
+  });
+  const insights = Object.entries({
+    Role: (r: (typeof records)[number]) => r.role,
+    Resume: (r: (typeof records)[number]) => r.resume?.name,
+    Source: (r: (typeof records)[number]) => {
+      try {
+        return new URL(r.jobLink || "").hostname;
+      } catch {
+        return null;
+      }
+    },
+  }).flatMap(([topic, key]) => {
+    const buckets = new Map<
+      string,
+      { topic: string; name: string; total: number; responses: number }
+    >();
+    for (const r of records) {
+      const name = key(r) || "Unspecified";
+      const b = buckets.get(name) ?? { topic, name, total: 0, responses: 0 };
+      b.total++;
+      if (
+        ["OA", "Interview", "Final Round", "Offer", "Reject"].includes(r.status)
+      )
+        b.responses++;
+      buckets.set(name, b);
+    }
+    return [...buckets.values()].sort((a, b) => b.total - a.total);
+  });
   res.json({
+    insights,
     total,
     counts,
     responseRate: total ? responded / total : 0,

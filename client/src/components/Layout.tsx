@@ -1,3 +1,6 @@
+import { useApi } from "../hooks/useApi";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { errorMessage } from "../services/api";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { UserButton, useUser } from "@clerk/clerk-react";
 import {
@@ -26,6 +29,28 @@ const workspacePages: Record<string, string> = {
 export default function Layout() {
   const { pathname } = useLocation();
   const { user } = useUser();
+  const api = useApi(),
+    qc = useQueryClient();
+  const refresh = useQuery({
+    queryKey: ["gmail-refresh", api.userId],
+    enabled: !!api.userId && !location.search.includes("code="),
+    retry: false,
+    refetchInterval: 900000,
+    staleTime: 840000,
+    queryFn: async () => {
+      const result = await api.post<{ skipped?: boolean }>(
+        "/email-updates/refresh",
+        {},
+      );
+      if (!result.skipped)
+        await Promise.all(
+          ["email-updates", "email-update-count"].map((k) =>
+            qc.invalidateQueries({ queryKey: [k, api.userId] }),
+          ),
+        );
+      return result;
+    },
+  });
   const page = workspacePages[pathname.split("/")[1]];
   const accountName = user?.fullName || user?.firstName;
   const [dark, setDark] = useState(
@@ -168,6 +193,11 @@ export default function Layout() {
           )}
         </header>
         <main id="main">
+          {refresh.isError && (
+            <NavLink to="/email-updates" role="status">
+              Gmail sync paused · {errorMessage(refresh.error)}
+            </NavLink>
+          )}
           <Outlet />
         </main>
         <footer>

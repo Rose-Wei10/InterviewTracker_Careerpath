@@ -21,6 +21,8 @@ export default function AddApplicationModal({
     company: string;
     role: string;
     location: string;
+    salary?: string;
+    jobDescription?: string;
     appliedDate: string;
   };
   onClose: () => void;
@@ -36,10 +38,11 @@ export default function AddApplicationModal({
       (initialDetails?.appliedDate || undefined) ??
       new Date().toLocaleDateString("en-CA"),
     location: application?.location ?? initialDetails?.location ?? "",
-    salary: application?.salary ?? "",
+    salary: application?.salary ?? initialDetails?.salary ?? "",
     jobLink: application?.jobLink ?? initialJobLink ?? "",
     notes: application?.notes ?? "",
-    jobDescription: application?.jobDescription ?? "",
+    jobDescription:
+      application?.jobDescription ?? initialDetails?.jobDescription ?? "",
     resumeId: application?.resumeId ?? "",
   });
   const resumes = useQuery({

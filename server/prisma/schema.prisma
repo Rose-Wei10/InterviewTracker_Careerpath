@@ -125,6 +125,7 @@ model GmailConnection {
   userId String @id
   account String
   encryptedRefreshToken String
+  discovery Boolean @default(false)
   lastSyncedAt DateTime?
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

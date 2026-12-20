@@ -109,7 +109,7 @@ function render() {
   }
   if (page.progress) renderProgress(page.progress);
   $("diagnostics").textContent =
-    `${state.entries.length} answers loaded. Scanned: ${page.title || ""} ${page.url}. ${page.frames.length} accessible documents; ${page.fields.length} fields detected. ${page.fields.filter((field) => suggestions(field, state.entries).choices.length).length} matched. ${page.embeds.length} iframe(s) detected. Cross-origin frames need explicit permission.`;
+    `${page.fields.filter((f) => !f.filled && !f.verified && !suggestions(f, state.entries).choices.length).length} missing answers · ${page.uploads?.length || 0} upload controls · ${page.submissionStatus || "Not confirmed"}. ${state.entries.length} answers loaded. Scanned: ${page.title || ""} ${page.url}. ${page.frames.length} accessible documents; ${page.fields.length} fields detected. ${page.fields.filter((field) => suggestions(field, state.entries).choices.length).length} matched. ${page.embeds.length} iframe(s) detected. Cross-origin frames need explicit permission.`;
   const groups = ["Ready to fill", "Needs review", "Completed"].map((name) => {
     const el = document.createElement("details");
     el.open = name !== "Completed";
@@ -214,6 +214,18 @@ function render() {
         : " Fill this field",
     );
     card.append(label);
+    if (!choices.length && !field.manualReason && !field.demographic) {
+      const add = document.createElement("button");
+      add.textContent = "Save this answer to Apply Kit";
+      add.onclick = () =>
+        chrome.tabs.create({
+          url:
+            state.origin +
+            "/apply-kit#" +
+            new URLSearchParams({ question: field.label }),
+        });
+      card.append(add);
+    }
     if (field.demographic)
       text(
         "p",
@@ -588,10 +600,77 @@ function renderProgress(progress) {
     );
 }
 
+const kitUrl = "https://interview-tracker-careerpath.vercel.app/apply-kit";
+async function readKit(tabId) {
+  const [response] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      if (
+        location.origin !== "https://interview-tracker-careerpath.vercel.app" ||
+        location.pathname !== "/apply-kit"
+      )
+        return;
+      let data;
+      window.addEventListener(
+        "careerpath-response",
+        (e) => {
+          data = e.detail;
+        },
+        { once: true },
+      );
+      window.dispatchEvent(new Event("careerpath-request"));
+      return data;
+    },
+  });
+  if (!response?.result)
+    throw Error("Sign in and open Apply Kit, then reconnect.");
+  const { owner, data } = JSON.parse(response.result);
+  if (!owner || (state.owner && owner !== state.owner))
+    throw Error("Account changed. Forget and reconnect.");
+  return { ...parseBundle(data), owner, kitTab: tabId };
+}
+$("connect-kit").onclick = async () => {
+  try {
+    if (
+      !(await chrome.permissions.request({
+        origins: [new URL(kitUrl).origin + "/*"],
+      }))
+    )
+      return;
+    const [tab] = await chrome.tabs.query({ url: kitUrl + "*" });
+    if (!tab) {
+      await chrome.tabs.create({ url: kitUrl });
+      message("Sign in, then click Connect Careerpath again.");
+      return;
+    }
+    state = { ...(await readKit(tab.id)), pages: {} };
+    page = null;
+    load();
+    render();
+    await save();
+    message("Connected. Return to your application and scan.");
+  } catch (e) {
+    message(e.message);
+  }
+};
 async function scan({ automatic = false } = {}) {
   cancelScan();
   const generation = scanGeneration;
   scanningRun = crypto.randomUUID();
+  if (state.kitTab) {
+    try {
+      const next = await readKit(state.kitTab);
+      if (generation !== scanGeneration) return;
+      if (JSON.stringify(next.entries) !== JSON.stringify(state.entries))
+        state.pages = {};
+      Object.assign(state, next);
+      load();
+    } catch {
+      await $("forget").onclick();
+      message("Connection lost. Open Apply Kit and reconnect.");
+      return;
+    }
+  }
   if (!state.entries.length) {
     message("Paste your Careerpath autofill data first.");
     return;
@@ -638,6 +717,7 @@ async function scan({ automatic = false } = {}) {
     const key = pageKey(tab),
       previous = state.pages[key];
     page = {
+      ...results.find((r) => r.result?.job)?.result.job,
       ...previous,
       tabId: tab.id,
       url: tab.url,
@@ -700,6 +780,15 @@ async function scan({ automatic = false } = {}) {
     $("frames").hidden = !frameOrigins.length;
     render();
     await save();
+    if (
+      generation === scanGeneration &&
+      autoSession?.enabled &&
+      $("automatic-profile").checked &&
+      rows.some((r) => r.ready && r.check.checked)
+    ) {
+      await fillRows(true);
+      return;
+    }
     message(
       progress.some(
         (frame) =>
@@ -853,10 +942,12 @@ $("clear").onclick = () => {
   updateCount();
   save();
 };
-$("fill").onclick = async () => {
+$("fill").onclick = () => fillRows(false);
+async function fillRows(profileOnly) {
   const current = page;
   const selected = rows.filter(
-    (row) => row.check.checked && !row.check.disabled,
+    (row) =>
+      (!profileOnly || row.ready) && row.check.checked && !row.check.disabled,
   );
   if (!selected.length) return;
   $("fill").disabled = true;
@@ -907,11 +998,12 @@ $("fill").onclick = async () => {
     $("scan").disabled = false;
     updateCount();
   }
-};
+}
 $("bundle").oninput = async () => {
   try {
     const parsed = parseBundle($("bundle").value);
-    state = { ...state, ...parsed, pages: {} };
+    $("automatic-profile").checked = false;
+    state = { ...parsed, pages: {} };
     page = undefined;
     render();
     $("bundle").value = "";
@@ -930,7 +1022,11 @@ $("replace").onclick = () => {
 $("forget").onclick = async () => {
   state = { entries: [], origin: state.origin, pages: {} };
   page = null;
+  $("automatic-profile").checked = false;
   await chrome.storage.session.remove("applyKit");
+  await chrome.permissions?.remove?.({
+    origins: [new URL(kitUrl).origin + "/*"],
+  });
   load();
   render();
   message("Session answers and progress removed.");
@@ -980,6 +1076,35 @@ for (const id of [
     $("record").disabled = !page.confirmed;
     save();
   };
+$("later").onclick = async () => {
+  if (!page) return;
+  const link = $("job-link").value;
+  if (!/^https?:\/\//.test(link)) return message("Enter a job link first.");
+  const savedJobs =
+    (await chrome.storage.local.get("savedJobs")).savedJobs || {};
+  savedJobs[link] = {
+    company: $("company").value,
+    role: $("role").value,
+    location: $("location").value,
+  };
+  await chrome.storage.local.set({ savedJobs });
+  message("Saved in this browser. Open Saved jobs to return.");
+  showJobs();
+};
+async function showJobs() {
+  const list = $("saved-jobs");
+  list.replaceChildren();
+  for (const [link, job] of Object.entries(
+    (await chrome.storage.local.get("savedJobs")).savedJobs || {},
+  )) {
+    const button = document.createElement("button");
+    button.textContent =
+      [job.company, job.role].filter(Boolean).join(" · ") || link;
+    button.onclick = () => chrome.tabs.create({ url: link });
+    list.append(button);
+  }
+}
+showJobs();
 $("record").onclick = () => {
   try {
     if (!page?.confirmed) return;
@@ -998,6 +1123,8 @@ $("record").onclick = () => {
     )
       throw Error();
     destination.hash = new URLSearchParams({
+      salary: page.salary || "",
+      description: page.description || "",
       receipt: JSON.stringify({
         excerpt: $("receipt-excerpt").value.slice(0, 500),
         sourceUrl: source.href,
@@ -1025,6 +1152,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   await save();
   page = state.pages[pageKey(tab)];
   render();
+  $("automatic-profile").checked = false;
   message("Active tab changed. Scan before filling.");
 });
 
@@ -1040,7 +1168,10 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
       new URL(change.url).origin === autoSession.origin
     )
       scheduleRescan();
-    else if (autoSession) autoSession.enabled = false;
+    else if (autoSession) {
+      autoSession.enabled = false;
+      $("automatic-profile").checked = false;
+    }
   }
   if (tabId !== page?.tabId || !change.url || change.url === page.url) return;
   page = state.pages[pageKey(tab)];

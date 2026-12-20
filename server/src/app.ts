@@ -8,7 +8,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { clerkMiddleware } from "@clerk/express";
 import applyKitRoutes from "./routes/applyKitRoutes";
 import eventRoutes from "./routes/eventRoutes";
-import gmailRoutes from "./routes/gmailRoutes";
+import gmailRoutes, { syncMailbox } from "./routes/gmailRoutes";
 import applicationRoutes from "./routes/applicationRoutes";
 import dashboardRoutes from "./routes/dashboard";
 import resumeRoutes from "./routes/resumeRoutes";
@@ -62,6 +62,26 @@ export function createApp(
   app.get("/ready", async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`;
     res.json({ status: "ready" });
+  });
+  app.get("/cron/gmail", async (req, res) => {
+    if (
+      !process.env.CRON_SECRET ||
+      req.headers.authorization !== "Bearer " + process.env.CRON_SECRET
+    ) {
+      res.sendStatus(401);
+      return;
+    }
+    const users = await prisma.gmailConnection.findMany({
+      select: { userId: true },
+    });
+    let failed = 0;
+    for (const { userId } of users)
+      try {
+        await syncMailbox(userId, true);
+      } catch {
+        failed++;
+      }
+    res.json({ failed, total: users.length });
   });
   if (options.auth) app.use("/api", options.auth);
   else

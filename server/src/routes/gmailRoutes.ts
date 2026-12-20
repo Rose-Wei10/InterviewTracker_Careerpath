@@ -31,7 +31,7 @@ router.get("/", async (_req, res) => {
   const [connection, pending, items] = await Promise.all([
     prisma.gmailConnection.findUnique({
       where: { userId },
-      select: { account: true, lastSyncedAt: true },
+      select: { account: true, discovery: true, lastSyncedAt: true },
     }),
     prisma.emailUpdate.count({ where: { userId, state: "pending" } }),
     prisma.emailUpdate.findMany({
@@ -102,7 +102,12 @@ router.post("/callback", async (req, res) => {
   await prisma.gmailConnection.upsert({
     where: { userId },
     create: { userId, account, encryptedRefreshToken },
-    update: { account, encryptedRefreshToken, lastSyncedAt: null },
+    update: {
+      account,
+      discovery: false,
+      encryptedRefreshToken,
+      lastSyncedAt: null,
+    },
   });
   res.sendStatus(204);
 });
@@ -147,11 +152,34 @@ type Message = {
   payload?: { headers?: { name: string; value: string }[] };
 };
 
+router.post("/discovery", async (req, res) => {
+  const { account, enabled } = z
+    .object({ account: z.string(), enabled: z.boolean() })
+    .parse(req.body);
+  const result = await prisma.gmailConnection.updateMany({
+    where: { userId: String(res.locals.userId), account },
+    data: { discovery: enabled, lastSyncedAt: null },
+  });
+  if (!result.count) throw new HttpError(409, "Refresh your Gmail connection.");
+  res.sendStatus(204);
+});
 router.post("/sync", async (_req, res) => {
-  const userId = String(res.locals.userId);
+  res.json(await syncMailbox(String(res.locals.userId)));
+});
+router.post("/refresh", async (_req, res) => {
+  res.json(await syncMailbox(String(res.locals.userId), true));
+});
+export async function syncMailbox(userId: string, automatic = false) {
   const connection = await prisma.gmailConnection.findUnique({
     where: { userId },
   });
+  if (
+    automatic &&
+    (!connection ||
+      (connection.lastSyncedAt &&
+        Date.now() - connection.lastSyncedAt.getTime() < 840000))
+  )
+    return { skipped: true };
   if (!connection) throw new HttpError(409, "Connect Gmail first.");
   const { account, encryptedRefreshToken } = connection;
   const { access_token: access } = await gmailToken({
@@ -161,11 +189,14 @@ router.post("/sync", async (_req, res) => {
       `refresh:${userId}:${account}`,
     ),
   });
-  const { labels } = await gmailGet<{
-    labels?: { id: string; name: string }[];
-  }>(access, "labels");
+  const { discovery } = connection;
+  const { labels } = discovery
+    ? { labels: undefined }
+    : await gmailGet<{
+        labels?: { id: string; name: string }[];
+      }>(access, "labels");
   const label = labels?.find(({ name }) => name === "Careerpath");
-  if (!label)
+  if (!label && !discovery)
     throw new HttpError(
       409,
       'Create a Gmail label named "Careerpath", then sync again.',
@@ -175,8 +206,8 @@ router.post("/sync", async (_req, res) => {
   let pageToken: string | undefined;
   do {
     const params = new URLSearchParams({
-      labelIds: label.id,
-      q: `after:${Math.floor(since / 1000)}`,
+      ...(label ? { labelIds: label.id } : {}),
+      q: `after:${Math.floor(since / 1000)}${discovery ? ' -in:sent -in:drafts {"your application" "thank you for applying" "application received" "interview invitation" "schedule an interview" "coding assessment" "online assessment" "offer letter" "employment offer" "additional documents" "hiring process" from:recruiter from:careers from:greenhouse.io from:ashbyhq.com}' : ""}`,
       maxResults: "500",
     });
     if (pageToken) params.set("pageToken", pageToken);
@@ -198,12 +229,17 @@ router.post("/sync", async (_req, res) => {
 
   const applications = await prisma.jobApplication.findMany({
     where: { userId },
-    select: { id: true, company: true, role: true },
+    select: { id: true, company: true, role: true, jobLink: true },
   });
   const rows: Prisma.EmailUpdateCreateManyInput[] = [];
-  for (let i = 0; i < Math.min(unseen.length, 100); i += 10) {
+  const linked = await prisma.emailUpdate.findMany({
+    where: { userId, account, state: "linked", applicationId: { not: null } },
+    select: { threadId: true, applicationId: true },
+    distinct: ["threadId", "applicationId"],
+  });
+  for (let i = 0; i < unseen.length && rows.length < 100; i += 10) {
     const messages = await Promise.all(
-      unseen.slice(i, Math.min(i + 10, 100)).map((id) =>
+      unseen.slice(i, i + 10).map((id) =>
         gmailGet<Message>(
           access,
           `messages/${encodeURIComponent(id)}`,
@@ -216,14 +252,31 @@ router.post("/sync", async (_req, res) => {
       ),
     );
     for (const message of messages) {
+      if (rows.length === 100) break;
       const time = Number(message.internalDate);
-      if (!message.labelIds?.includes(label.id)) continue;
+      if (label && !message.labelIds?.includes(label.id)) continue;
       if (!Number.isFinite(time) || time < since) continue;
       const header = (name: string) =>
         message.payload?.headers
           ?.find((h) => h.name.toLowerCase() === name)
           ?.value.slice(0, 1000) ?? "";
       const subject = header("subject");
+      const excerpt = message.snippet ?? "";
+      const category = suggestEmailCategory(subject, excerpt);
+      if (
+        discovery &&
+        (!/\b(job|role|position|candidate|interview|recruiter|recruiting|hiring|careers?|assessment|employment|applying|greenhouse|ashbyhq|talent acquisition|internship)\b/i.test(
+          [subject, excerpt, header("from")].join(" "),
+        ) ||
+          /job alert|jobs for you|recommended jobs/i.test(subject))
+      )
+        continue;
+      const prior = linked.filter((row) => row.threadId === message.threadId);
+      const matches = applications.filter((a) =>
+        a.jobLink
+          ?.match(/\b\d{6,}\b/g)
+          ?.some((id) => (subject + " " + excerpt).split(/\D+/).includes(id)),
+      );
       rows.push({
         userId,
         account,
@@ -232,18 +285,23 @@ router.post("/sync", async (_req, res) => {
         sender: header("from"),
         subject,
         receivedAt: new Date(time),
-        category: suggestEmailCategory(subject, message.snippet ?? ""),
-        applicationId: suggestEmailApplication(
-          applications,
-          subject,
-          message.snippet ?? "",
-        )?.id,
+        category,
+        applicationId:
+          prior.length === 1
+            ? prior[0].applicationId
+            : matches.length === 1
+              ? matches[0].id
+              : suggestEmailApplication(
+                  applications,
+                  subject,
+                  message.snippet ?? "",
+                )?.id,
       });
     }
   }
   const imported = await prisma.$transaction(async (tx) => {
     const updated = await tx.gmailConnection.updateMany({
-      where: { userId, encryptedRefreshToken },
+      where: { userId, encryptedRefreshToken, discovery },
       data: { lastSyncedAt: new Date() },
     });
     if (!updated.count)
@@ -253,8 +311,8 @@ router.post("/sync", async (_req, res) => {
           .count
       : 0;
   });
-  res.json({ imported, hasMore: unseen.length > 100 || Boolean(pageToken) });
-});
+  return { imported, hasMore: unseen.length > 100 || Boolean(pageToken) };
+}
 
 const reviewInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("dismiss") }),

@@ -73,6 +73,12 @@ export interface DashboardData {
   upcomingCount: number;
   attention: CalendarEvent[];
   attentionCount: number;
+  insights?: {
+    topic: string;
+    name: string;
+    total: number;
+    responses: number;
+  }[];
   ghostCount: number;
   weekly: { date: string; count: number }[];
   monthly: { date: string; count: number }[];

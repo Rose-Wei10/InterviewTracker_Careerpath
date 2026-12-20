@@ -23,6 +23,13 @@ export default function ApplicationDetail() {
     queryKey: ["application", api.userId, id],
     queryFn: () => api.get<Application>(`/applications/${id}`),
   });
+  const answers = useQuery({
+    queryKey: ["apply-kit", api.userId],
+    queryFn: () =>
+      api.get<{
+        entries: { category: string; prompt: string; answer: string }[];
+      }>("/apply-kit"),
+  });
   const reviews = useQuery({
     queryKey: ["application-analyses", api.userId, id],
     queryFn: () => api.get<Analysis[]>("/analyses", { applicationId: id }),
@@ -125,6 +132,25 @@ export default function ApplicationDetail() {
             </details>
           </section>
           <section className="detail-section">
+            <h2>Interview preparation</h2>
+            <details>
+              <summary>Relevant Apply Kit answers</summary>
+              {answers.data?.entries
+                .filter(
+                  (e) =>
+                    e.category === "General" ||
+                    (/teach|mentor|instructor/i.test(a.role)
+                      ? e.category === "Mentoring"
+                      : e.category === "Software Engineering"),
+                )
+                .map((e, i) => (
+                  <details key={i}>
+                    <summary>{e.prompt}</summary>
+                    <p className="notes">{e.answer}</p>
+                  </details>
+                ))}
+              <Link to="/apply-kit">All answers</Link>
+            </details>
             <h2>Notes</h2>
             <p className="notes">
               {a.notes || "Add notes to keep the important details close."}

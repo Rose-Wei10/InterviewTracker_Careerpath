@@ -46,7 +46,10 @@ test("Gmail imports only labeled messages and reviews them with owner and status
           labels: hasLabel ? [{ id: "L1", name: "Careerpath" }] : [],
         });
       if (path.endsWith("/messages")) {
-        expect(url.searchParams.get("labelIds")).toBe("L1");
+        if (url.searchParams.has("labelIds"))
+          expect(url.searchParams.get("labelIds")).toBe("L1");
+        else
+          expect(url.searchParams.get("q")).toContain("interview invitation");
         return Response.json({
           messages: ["first", "reply", "unlabeled"].map((id) => ({ id })),
         });
@@ -140,6 +143,16 @@ test("Gmail imports only labeled messages and reviews them with owner and status
   ).toBe(204);
   expect((await api.post(`${base}/sync`)).body.imported).toBe(0);
   expect((await api.get(`${base}/count`)).body.pending).toBe(0);
+  expect((await api.post(base + "/refresh")).body.skipped).toBe(true);
+  expect(
+    (
+      await api
+        .post(base + "/discovery")
+        .send({ account: connection.account, enabled: true })
+    ).status,
+  ).toBe(204);
+  hasLabel = false;
+  expect((await api.post(base + "/refresh")).body.imported).toBe(1);
   expired = true;
   expect((await api.post(`${base}/sync`)).status).toBe(409);
   expect((await api.delete(`${base}/connection`)).status).toBe(204);

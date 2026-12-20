@@ -1,8 +1,10 @@
 # Gmail job email review
 
-Careerpath uses its existing Clerk login and a separate Google OAuth connection. Create a Gmail label named **Careerpath**, apply it to recruiting messages, then open **Overview → Email updates**. Connect Gmail and click **Finish connecting Gmail** after returning from Google. **Sync now** checks the last 30 days of labeled messages, importing up to 100 new messages at a time.
+Careerpath uses its existing Clerk login and a separate Google OAuth connection. Select a mailbox in Google. Careerpath completes the callback automatically. Existing accounts default to the Careerpath label. Opt in per mailbox to search recruiting phrases and sender signals across the last 30 days. Reconnecting resets discovery to label-only. Review each suggestion before linking or changing an application.
 
-The queue stores sender, subject, received date and review metadata. Google grants read-only access to the whole mailbox, and Careerpath limits import to the label. Application links, status changes and calendar events require separate user actions. Disconnecting revokes Google access and retains review history and message IDs so a later reconnect can skip duplicates.
+The signed-in workspace checks on open and every 15 minutes while active. The daily Vercel job at 15:00 UTC requires a random server-only CRON_SECRET. Configure it in the backend before deployment. Missing or incorrect bearer credentials return 401. Check scheduled execution duration before expanding beyond personal use. Google Testing grants can expire after seven days. Verify restricted-scope eligibility before publishing or enabling hosted discovery. Never rotate the encryption key without a migration.
+
+The queue stores sender, subject, received date and review metadata. Google grants read-only access to the whole mailbox, and Careerpath limits default import to the label. Application links, status changes and calendar events require separate user actions. Disconnecting revokes Google access and retains review history and message IDs so a later reconnect can skip duplicates.
 
 ## Setup for a private preview
 
@@ -15,4 +17,4 @@ Gmail read-only is a restricted scope. Review Google's [verification exceptions]
 
 ## Automatic labeling guidance
 
-Email updates includes two filter recipes: one exact recruiting sender, or that sender plus recruiting phrases. Preview the copied search in the connected Gmail account before creating a filter. Choose **Apply the label → Careerpath**; applying to existing conversations is optional. Replies must independently match the criteria. This helper does not modify Gmail settings or expand OAuth scopes. The 30-day import window and manual Sync now remain unchanged.
+Email updates includes two filter recipes: one exact recruiting sender, or that sender plus recruiting phrases. Preview the copied search in the connected Gmail account before creating a filter. Choose **Apply the label → Careerpath**; applying to existing conversations is optional. Replies must independently match the criteria. This helper does not modify Gmail settings or expand OAuth scopes. The 30-day import window also applies to automatic sync.

@@ -174,6 +174,21 @@ export async function updateApplication(
           metadata: { from: before.status, to: data.status },
         },
       });
+    if (before.resumeId !== record.resumeId) {
+      const resume = record.resumeId
+        ? await tx.resume.findFirst({
+            where: { id: record.resumeId, userId },
+            select: { name: true },
+          })
+        : null;
+      await tx.activity.create({
+        data: {
+          applicationId: id,
+          kind: "RESUME_CHANGED",
+          metadata: { to: resume?.name ?? "Removed" },
+        },
+      });
+    }
     if (data.notes !== undefined && before.notes !== data.notes)
       await tx.activity.create({
         data: { applicationId: id, kind: "NOTES_UPDATED" },

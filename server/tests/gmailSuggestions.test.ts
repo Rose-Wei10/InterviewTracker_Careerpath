@@ -37,3 +37,11 @@ test("application suggestions require a unique company and role", () => {
     ),
   ).toBeUndefined();
 });
+
+test.each([
+  ["Please provide your transcript", "Documents requested"],
+  ["Talent acquisition", "Recruiter outreach"],
+  ["Update on your application", "Hiring update"],
+])("recognizes %s", (subject, category) =>
+  expect(suggestEmailCategory(subject, "")).toBe(category),
+);

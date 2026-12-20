@@ -24,6 +24,22 @@ export function suggestEmailCategory(subject: string, excerpt: string) {
     )
   )
     return "Application received";
+  if (
+    /upload (your |a )?(transcript|resume)|additional documents|provide your transcript/i.test(
+      content,
+    )
+  )
+    return "Documents requested";
+  if (
+    /recruiter|talent acquisition|reaching out about .*position/i.test(content)
+  )
+    return "Recruiter outreach";
+  if (
+    /application update|update on your application|hiring process/i.test(
+      content,
+    )
+  )
+    return "Hiring update";
   return "Needs review";
 }
 

@@ -229,6 +229,7 @@ test("side panel imports, previews, keeps manual reminders separate and restores
     ]);
   vi.stubGlobal("chrome", {
     storage: {
+      local: { get: async () => ({}) },
       session: {
         get: async () => storage,
         set: async (value) => Object.assign(storage, structuredClone(value)),
@@ -563,4 +564,35 @@ test("radio questions sharing a fieldset cannot collapse into one Yes/No group",
   expect(scan.fields).toHaveLength(2);
   expect(scan.fields.every((field) => field.manualReason)).toBe(true);
   w.close();
+});
+
+test("reads structured job details without submitting", async () => {
+  const w = fixture(
+    '<script type="application/ld+json">{"@type":"JobPosting","title":"Intern","hiringOrganization":{"name":"Maple"},"description":"<p>Build software</p>","baseSalary":{"currency":"USD","value":{"value":35,"unitText":"HOUR"}}}</script><form><button>Submit</button></form>',
+  );
+  const { job } = await formControls();
+  expect(job).toMatchObject({
+    company: "Maple",
+    role: "Intern",
+    salary: "USD 35 HOUR",
+  });
+  expect(job.description.trim()).toBe("Build software");
+  w.close();
+});
+
+test.each([
+ ["Lever",'<label>Full name<input name="name"></label><input type="file" aria-label="Resume">',"Full name"],
+ ["Ashby",'<label for="ashby">Email</label><input type="email" id="ashby">',"Email"],
+ ["Greenhouse",'<label for="first_name">First Name *</label><input id="first_name">',"First Name"],
+ ["Workday",'<label>School<input role="combobox" aria-expanded="false"></label>',"School"],
+ ["Eightfold",'<label>Country code<select><option value="">Choose</option><option>+1</option></select></label>',"Country code"],
+ ["Rippling",'<label>Location<input role="combobox" placeholder="Search"></label>',"Location"],
+ ["iCIMS",'<label for="iCIMS">Last Name</label><input id="iCIMS" autocomplete="family-name">',"Last Name"],
+])("%s-style field scan leaves application untouched",async(_,html,label)=>{
+ const w=fixture("<form>"+html+'<input type="password"><button>Submit</button></form>');
+ const {fields}=await formControls();
+ expect(fields).toHaveLength(1);
+ expect(fields[0].label).toContain(label);
+ expect(w.document.querySelector("input,select").value).toBe("");
+ w.close();
 });

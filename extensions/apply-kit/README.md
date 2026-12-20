@@ -58,3 +58,9 @@ Availability dates are not automatically suggested for parsed employment start/e
 Clear, uniquely matched ordinary profile fields are preselected; sensitive answers, dates and employer-specific answers still require review. The panel explains disabled Fill actions and rescans same-origin form changes after an initial scan, without filling automatically. Submission receipt candidates still require explicit confirmation and duplicate checking. Application table values use bounded two-line previews with keyboard-accessible full-text expansion.
 
 Gmail requires all four server settings in Production and the exact hosted `/email-updates` OAuth callback; redeploy after environment changes. No new service or permission is required. Live ATS compatibility is not implied by synthetic checks.
+
+## Version 3 preview
+
+Open the signed-in production Apply Kit page after the matching web release, keep it open and choose Connect Careerpath in the panel. Grant access only to that Careerpath origin. The panel reads the current answer export when scanning. The web tab refreshes answers every minute. Forget saved session clears session data and requests removal of the optional host permission. Paste remains available.
+
+Optional profile autofill runs on scan and subsequent supported steps. Review other fields individually. Save this answer opens a blank draft with the question populated. Save for later stores links in this browser profile. Structured JobPosting data can prefill the receipt handoff. Review all values and confirm receipt before recording.

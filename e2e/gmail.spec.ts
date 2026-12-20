@@ -61,3 +61,33 @@ test("review a synthetic Gmail update and open the existing calendar form", asyn
   await page.keyboard.press("Escape");
   await expect(page.getByText("No emails waiting for review.")).toBeVisible();
 });
+
+test("OAuth return exchanges the code once and keeps broader search opt-in", async ({
+  page,
+}) => {
+  let callbacks = 0;
+  await page.route("**/api/email-updates**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/callback")) {
+      callbacks++;
+      expect(route.request().postDataJSON().code).toBe("sample");
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({
+      json: {
+        connection: callbacks
+          ? { account: "jobs@example.test", discovery: false }
+          : null,
+        items: [],
+        pending: 0,
+      },
+    });
+  });
+  await page.goto("/email-updates?code=sample&state=synthetic");
+  await expect(
+    page.getByRole("checkbox", { name: /Search beyond/ }),
+  ).not.toBeChecked();
+  await expect(page.getByText(/Ready to sync/)).toBeVisible();
+  expect(callbacks).toBe(1);
+  expect(page.url()).not.toContain("code=");
+});

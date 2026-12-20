@@ -11,7 +11,10 @@ await cp(resolve("extensions/apply-kit"), extension, { recursive: true });
 const manifest = JSON.parse(
   await readFile(join(extension, "manifest.json"), "utf8"),
 );
-manifest.host_permissions = ["http://127.0.0.1/*"];
+manifest.host_permissions = [
+  "http://127.0.0.1/*",
+  "https://interview-tracker-careerpath.vercel.app/*",
+];
 await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 const fixture = `<!doctype html><title>Synthetic application</title><form><label>Given name<input></label><label>Country<select><option value="">Choose</option><option>United States</option></select></label><fieldset><legend>Race</legend><label><input type="radio" name="race">Asian</label><label><input type="radio" name="race">White</label></fieldset><iframe src="/frame"></iframe><label>Résumé<input type="file"></label><button>Submit</button></form>`;
 const recovery = await readFile(
@@ -39,6 +42,14 @@ try {
       `--load-extension=${extension}`,
     ],
   });
+  await context.route(
+    "https://interview-tracker-careerpath.vercel.app/**",
+    (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>Synthetic Careerpath</title>",
+      }),
+  );
   const manager = await context.newPage();
   await manager.goto("chrome://extensions");
   const id = await manager
@@ -116,6 +127,13 @@ try {
     await restored.locator("#count").textContent(),
     "3 fields will be filled",
   );
+  await restored.locator("#automatic-profile").check();
+  await restored.locator("#scan").click();
+  await restored
+    .getByText("Completed (3)", { exact: true })
+    .waitFor({ timeout: 8000 });
+  assert.equal(await employer.locator("input[name=race]:checked").count(), 0);
+  await restored.locator("#automatic-profile").uncheck();
   // Exercise the recovery-specific controls in the real unpacked extension.
   await employer.goto(`http://127.0.0.1:${server.address().port}/recovery`);
   await restored.locator("#replace").click();
@@ -242,6 +260,31 @@ try {
     JSON.parse(new URLSearchParams(handed.hash.slice(1)).get("receipt"))
       .excerpt,
     "Synthetic employer receipt: application received.",
+  );
+  await handoff.goto(
+    "https://interview-tracker-careerpath.vercel.app/apply-kit",
+  );
+  await handoff.evaluate((entries) => {
+    window.addEventListener("careerpath-request", () =>
+      window.dispatchEvent(
+        new CustomEvent("careerpath-response", {
+          detail: JSON.stringify({
+            owner: "test",
+            data: JSON.stringify({
+              format: "careerpath-apply-kit",
+              version: 1,
+              entries,
+            }),
+          }),
+        }),
+      ),
+    );
+  }, entries);
+  await restored.locator("#connect-kit").click();
+  await restored.getByText(/Connected. Return/).waitFor({ timeout: 5000 });
+  assert.match(
+    await restored.locator("#summary").textContent(),
+    new RegExp(entries.length + " saved answers"),
   );
   console.log(
     `PASS: real unpacked extension import, all-frame scan, exact native choices, demographic review, read-back, close/reopen, navigation, 320/600px, dark theme, shadow controls, delayed menu, dates, seasons, employment warnings, delayed frame detection and receipt handoff. Screenshots: ${dir}`,

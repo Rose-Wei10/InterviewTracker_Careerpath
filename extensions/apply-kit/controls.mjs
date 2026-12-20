@@ -391,7 +391,50 @@ export async function formControls(approved = null, inspect = null) {
     }
     if (!inspect?.runId || globalThis.careerpathScanRun === inspect.runId)
       globalThis.careerpathControlSnapshot = nodes;
+    let job;
+    for (const node of document.querySelectorAll(
+      'script[type="application/ld+json"]',
+    )) {
+      try {
+        const data = JSON.parse(node.textContent);
+        const posting = [data]
+          .flat()
+          .flatMap((x) => x["@graph"] || x)
+          .find((x) => x["@type"] === "JobPosting");
+        if (!posting) continue;
+        const address = [posting.jobLocation].flat()[0]?.address;
+        const salary = posting.baseSalary?.value;
+        job = {
+          company: String(posting.hiringOrganization?.name || "").slice(0, 200),
+          role: String(posting.title || "").slice(0, 200),
+          location: [address?.addressLocality, address?.addressRegion]
+            .filter(Boolean)
+            .join(", ")
+            .slice(0, 200),
+          salary: salary
+            ? [
+                posting.baseSalary.currency,
+                salary.value ??
+                  [salary.minValue, salary.maxValue]
+                    .filter(Boolean)
+                    .join(" – "),
+                salary.unitText,
+              ]
+                .filter(Boolean)
+                .join(" ")
+                .slice(0, 100)
+            : "",
+          description: String(posting.description || "")
+            .replace(/<[^>]*>/g, " ")
+            .slice(0, 20000),
+        };
+        break;
+      } catch {
+        continue;
+      }
+    }
     return {
+      ...(job ? { job } : {}),
       warnings,
       truncated: cancelled(),
       revision: globalThis.careerpathFormRevision || 0,
