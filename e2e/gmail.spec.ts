@@ -91,3 +91,82 @@ test("OAuth return exchanges the code once and keeps broader search opt-in", asy
   expect(callbacks).toBe(1);
   expect(page.url()).not.toContain("code=");
 });
+
+test("prioritizes older requests, filters receipts and keeps sync controls together", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 113 }, (_, i) => ({
+    id: "mail-" + i,
+    threadId: String(i),
+    account: "jobs@example.test",
+    sender: "Recruiting <team@example.test>",
+    subject:
+      i === 112
+        ? "Maple Studio interview invitation"
+        : i === 111
+          ? "Update from Willow"
+          : "Application received at Studio " + i,
+    category:
+      i === 112
+        ? "Interview"
+        : i === 111
+          ? "Hiring update"
+          : "Application received",
+    receivedAt: new Date(Date.UTC(2026, 11, 25, 0, -i)).toISOString(),
+  }));
+  await page.route("**/api/email-updates**", (route) =>
+    route.fulfill({
+      json: {
+        connection: {
+          account: "jobs@example.test",
+          discovery: false,
+          lastSyncedAt: "2026-12-25T18:00:00Z",
+        },
+        pending: items.length,
+        items,
+      },
+    }),
+  );
+  await page.goto("/dashboard");
+  await page
+    .locator(".inbox-preview > a")
+    .first()
+    .filter({ hasText: "Maple Studio" })
+    .click();
+  await expect(page.locator(".mail-list li").first()).toContainText(
+    "Maple Studio",
+  );
+  await expect(page.locator(".mail-list li")).toHaveCount(15);
+  await expect(
+    page.getByRole("checkbox", { name: /Search beyond/ }),
+  ).not.toBeChecked();
+  await expect(page.locator(".mail-scope")).toHaveCSS("flex-direction", "row");
+  await page.getByRole("button", { name: /Receipts 111/ }).click();
+  await expect(page.getByText("Maple Studio interview invitation")).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: /Show more/ }).click();
+  await expect(page.locator(".mail-list li")).toHaveCount(30);
+  await page.getByRole("searchbox").fill("Studio 110");
+  await expect(page.locator(".mail-list li")).toHaveCount(1);
+  await page.getByRole("searchbox").clear();
+  await page.getByRole("button", { name: /All 113/ }).click();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((value) => localStorage.setItem("theme", value), theme);
+    for (const width of [1440, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ["email-updates", "dashboard"]) {
+        await page.goto("/" + path);
+        await expect(
+          page.getByText("Maple Studio interview invitation"),
+        ).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        await page.screenshot({
+          path: "test-results/" + path + "-" + theme + "-" + width + ".png",
+        });
+      }
+    }
+  }
+});

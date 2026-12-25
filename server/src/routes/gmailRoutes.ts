@@ -28,19 +28,27 @@ router.get("/count", async (_req, res) => {
 
 router.get("/", async (_req, res) => {
   const userId = String(res.locals.userId);
-  const [connection, pending, items] = await Promise.all([
+  const [connection, items] = await Promise.all([
     prisma.gmailConnection.findUnique({
       where: { userId },
       select: { account: true, discovery: true, lastSyncedAt: true },
     }),
-    prisma.emailUpdate.count({ where: { userId, state: "pending" } }),
     prisma.emailUpdate.findMany({
       where: { userId, state: "pending" },
       orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-      take: 100,
+      select: {
+        id: true,
+        account: true,
+        threadId: true,
+        sender: true,
+        subject: true,
+        receivedAt: true,
+        category: true,
+        applicationId: true,
+      },
     }),
   ]);
-  res.json({ connection, pending, items });
+  res.json({ connection, pending: items.length, items });
 });
 
 router.post("/connect", (_req, res) => {

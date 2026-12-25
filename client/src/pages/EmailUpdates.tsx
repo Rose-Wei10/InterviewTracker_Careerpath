@@ -1,3 +1,4 @@
+import { priorities, priority, ranked } from "../services/inbox";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,7 +103,7 @@ export default function EmailUpdates() {
           hasMore: boolean;
         }>("/email-updates/sync", {});
         setSyncResult(
-          `Imported ${imported} new messages.${hasMore ? " Sync again for more." : ""}`,
+          `Imported ${imported} new ${imported === 1 ? "message" : "messages"}.${hasMore ? " Sync again for more." : ""}`,
         );
       } else if (item) {
         const chosen = application.data;
@@ -135,7 +136,9 @@ export default function EmailUpdates() {
         setItem(undefined);
       }
     },
-    onSuccess: async () => {
+    onSuccess: async (_, operation) => {
+      if (operation === "sync" || operation === "disconnect")
+        qc.setQueryData(["gmail-refresh", api.userId], { skipped: false });
       await qc.invalidateQueries({ queryKey: key });
       await qc.invalidateQueries({
         queryKey: ["email-update-count", api.userId],
@@ -170,6 +173,28 @@ export default function EmailUpdates() {
       action.mutate("sync");
     },
   });
+  const [filter, setFilter] = useState("All");
+  const [term, setTerm] = useState("");
+  const [limit, setLimit] = useState(15);
+  const messages = ranked(inbox.data?.items).filter((m) =>
+    (m.subject + " " + m.sender + " " + m.category)
+      .toLowerCase()
+      .includes(term.trim().toLowerCase()),
+  );
+  const visible = messages.filter(
+    (m) => filter === "All" || priority(m) === filter,
+  );
+  const connection = inbox.data?.connection;
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !location.hash.startsWith("#message-")) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) {
+      jumped.current = true;
+      target.querySelector("button")?.focus();
+      target.scrollIntoView({ block: "center" });
+    }
+  }, [inbox.data]);
   return (
     <>
       <div className="page-heading">
@@ -179,11 +204,13 @@ export default function EmailUpdates() {
         </div>
         <Link to="/dashboard">Back to Overview</Link>
       </div>
-      <section className="card">
-        <p>
-          Google grants read-only mailbox access. Careerpath defaults to the
-          Careerpath label and stores sender, subject, date and review details.
-        </p>
+      <section className="card gmail-settings">
+        {!connection && (
+          <p>
+            Google grants read-only mailbox access. Careerpath starts with the
+            Careerpath label and saves sender, subject, date and review details.
+          </p>
+        )}
         {callback.denied && (
           <p role="alert">
             Gmail access was declined. Connect Gmail to try again.
@@ -196,38 +223,39 @@ export default function EmailUpdates() {
           >
             {action.isPending ? "Connecting Gmail…" : "Retry connection"}
           </button>
-        ) : inbox.data?.connection ? (
-          <>
-            <p>
-              {inbox.data.connection.account} ·{" "}
-              {inbox.data.connection.lastSyncedAt
-                ? `Last synced ${new Date(inbox.data.connection.lastSyncedAt).toLocaleString()}`
-                : "Ready to sync"}
-            </p>
+        ) : connection ? (
+          <div className="mail-tools">
+            <div>
+              <strong>{connection.account}</strong>
+              <p className="muted">
+                {connection?.discovery
+                  ? "Recruiting search"
+                  : "Careerpath label only"}{" "}
+                ·{" "}
+                {connection.lastSyncedAt
+                  ? "Last synced " +
+                    new Date(connection.lastSyncedAt).toLocaleString(
+                      undefined,
+                      { dateStyle: "medium", timeStyle: "short" },
+                    )
+                  : "Ready to sync"}
+              </p>
+            </div>
             <div className="actions">
               <button
                 className="primary"
-                disabled={action.isPending}
-                onClick={() => action.mutate("sync")}
+                disabled={action.isPending || discovery.isPending}
+                onClick={() => {
+                  setSyncResult("");
+                  action.mutate("sync");
+                }}
               >
                 {action.isPending && action.variables === "sync"
                   ? "Syncing…"
                   : "Sync now"}
               </button>
-              <button
-                disabled={action.isPending}
-                onClick={() => action.mutate("connect")}
-              >
-                Reconnect Gmail
-              </button>
-              <button
-                disabled={action.isPending}
-                onClick={() => action.mutate("disconnect")}
-              >
-                Disconnect Gmail
-              </button>
             </div>
-          </>
+          </div>
         ) : (
           <button
             disabled={inbox.isPending || action.isPending}
@@ -236,54 +264,122 @@ export default function EmailUpdates() {
             Connect Gmail
           </button>
         )}
-        {inbox.data?.connection && (
-          <section className="card">
-            <h2>Automatic sync</h2>
-            <p>
-              Every 15 minutes while active and daily when scheduled. Sync
-              covers the last 30 days.
-            </p>
-            <label>
+        {connection && !callback.code && (
+          <>
+            <label className="mail-scope">
               <input
                 type="checkbox"
                 disabled={discovery.isPending || action.isPending}
-                checked={inbox.data.connection.discovery}
-                onChange={(e) => discovery.mutate(e.target.checked)}
-              />{" "}
-              Search beyond the Careerpath label for recruiting emails in{" "}
-              {inbox.data.connection.account}
+                checked={!!connection.discovery}
+                onChange={(e) => {
+                  setSyncResult("");
+                  discovery.mutate(e.target.checked);
+                }}
+              />
+              Search beyond the Careerpath label for recruiting emails
             </label>
-            <p>
-              Search uses senders, subjects and message snippets. Only review
-              details are saved. Turning this off restores label-only sync.
+            <p className="muted">
+              Uses sender, subject and snippets from the last 30 days. Syncs
+              every 15 minutes while active and daily when scheduled.
             </p>
             {discovery.isError && (
               <p role="alert">
                 Could not change discovery. Refresh and try again.
               </p>
             )}
-            {!inbox.data.connection.discovery && (
-              <GmailLabelGuide account={inbox.data.connection.account} />
-            )}
-          </section>
+            <details>
+              <summary>Gmail settings &amp; privacy</summary>
+              <p>
+                Google grants read-only mailbox access. Careerpath saves sender,
+                subject, date and review details. Reconnecting resets sync to
+                the Careerpath label.
+              </p>
+              {!connection.discovery && (
+                <GmailLabelGuide account={connection.account} />
+              )}
+              <div className="actions">
+                <button
+                  disabled={discovery.isPending || action.isPending}
+                  onClick={() => action.mutate("connect")}
+                >
+                  Reconnect Gmail
+                </button>
+                <button
+                  disabled={discovery.isPending || action.isPending}
+                  onClick={() => action.mutate("disconnect")}
+                >
+                  Disconnect Gmail
+                </button>
+              </div>
+            </details>
+          </>
         )}
         {syncResult && <p role="status">{syncResult}</p>}
         {action.error && <p role="alert">{errorMessage(action.error)}</p>}
         {inbox.error && <p role="alert">{errorMessage(inbox.error)}</p>}
       </section>
       <section className="card">
-        <h2>Pending review {inbox.data ? `(${inbox.data.pending})` : ""}</h2>
-        {!inbox.isPending && inbox.data?.pending === 0 && (
-          <p>No emails waiting for review.</p>
+        <div className="mail-tools">
+          <h2>Pending review {inbox.data ? `(${inbox.data.pending})` : ""}</h2>
+          <input
+            type="search"
+            aria-label="Search pending email"
+            placeholder="Search subject, sender or category"
+            value={term}
+            onChange={(e) => {
+              setTerm(e.target.value);
+              setLimit(15);
+            }}
+          />
+        </div>
+        <div
+          className="mail-filters"
+          role="group"
+          aria-label="Message priority"
+        >
+          {["All", ...priorities].map((label) => (
+            <button
+              key={label}
+              aria-pressed={filter === label}
+              onClick={() => {
+                setFilter(label);
+                setLimit(15);
+              }}
+            >
+              {label}{" "}
+              <span>
+                {label === "All"
+                  ? messages.length
+                  : messages.filter((m) => priority(m) === label).length}
+              </span>
+            </button>
+          ))}
+        </div>
+        {inbox.data && !visible.length && (
+          <p role="status">
+            {!inbox.data.pending
+              ? "No emails waiting for review."
+              : "No messages match this search and priority."}
+          </p>
         )}
         <ul className="timeline mail-list">
-          {inbox.data?.items.map((email) => (
-            <li key={email.id} data-open={item?.id === email.id}>
+          {visible.slice(0, limit).map((email) => (
+            <li
+              key={email.id}
+              id={"message-" + email.id}
+              data-open={item?.id === email.id}
+            >
               <div>
-                <span className="badge">{email.category}</span>{" "}
+                <span className="mail-tag" data-tier={priority(email)}>
+                  {priority(email)}
+                </span>
                 <strong>{email.subject || "(No subject)"}</strong>
                 <p>
-                  {email.sender} · {new Date(email.receivedAt).toLocaleString()}{" "}
+                  {email.category} · {email.sender} ·{" "}
+                  {new Date(email.receivedAt).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}{" "}
                   {email.applicationId ? "· Suggested match available" : ""}
                 </p>
                 <div className="actions">
@@ -298,13 +394,13 @@ export default function EmailUpdates() {
                     disabled={action.isPending}
                     onClick={() => {
                       action.reset();
-                      setItem(email);
+                      setItem(item?.id === email.id ? undefined : email);
                       setSearch("");
                       setSelected(email.applicationId ?? "");
                       setStatusChange(false);
                     }}
                   >
-                    Review
+                    {item?.id === email.id ? "Close review" : "Review"}
                   </button>
                 </div>
                 {item?.id === email.id && (
@@ -384,6 +480,11 @@ export default function EmailUpdates() {
             </li>
           ))}
         </ul>
+        {visible.length > limit && (
+          <button onClick={() => setLimit(limit + 15)}>
+            Show more ({visible.length - limit} remaining)
+          </button>
+        )}
       </section>
       {event && (
         <EventForm

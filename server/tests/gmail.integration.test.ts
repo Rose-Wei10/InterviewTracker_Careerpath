@@ -160,3 +160,26 @@ test("Gmail imports only labeled messages and reviews them with owner and status
     await prisma.gmailConnection.count({ where: { userId: "gmail-owner" } }),
   ).toBe(0);
 });
+
+test("the pending queue includes older messages past the sync batch size", async () => {
+  if (!process.env.DATABASE_URL?.includes("interview_tracker_test"))
+    throw Error("Isolated database required");
+  const userId = "large-inbox-owner";
+  await prisma.user.create({ data: { id: userId } });
+  await prisma.emailUpdate.createMany({
+    data: Array.from({ length: 113 }, (_, i) => ({
+      userId,
+      account: "jobs@example.test",
+      messageId: String(i),
+      threadId: String(i),
+      sender: "jobs@example.test",
+      subject: "Message " + i,
+      category: i ? "Application received" : "Interview",
+      receivedAt: new Date(1700000000000 + i * 1000),
+    })),
+  });
+  const { body } = await api.get(base).set("x-test-owner", userId).expect(200);
+  expect(body.pending).toBe(113);
+  expect(body.items).toHaveLength(113);
+  expect(body.items[112].category).toBe("Interview");
+});

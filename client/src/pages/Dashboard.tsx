@@ -1,3 +1,4 @@
+import { ranked, priority } from "../services/inbox";
 import { Queue, useJobs } from "./SavedJobs";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -50,9 +51,10 @@ export default function Dashboard() {
       api.get<{
         pending: number;
         connection: { account: string } | null;
-        items: { subject: string; category: string }[];
+        items: { id: string; subject: string; category: string }[];
       }>("/email-updates"),
   });
+  const messages = ranked(emailUpdates.data?.items);
   const query = useQuery({
     queryKey: ["dashboard", api.userId, from, to],
     refetchInterval: 60000,
@@ -102,27 +104,35 @@ export default function Dashboard() {
           </div>
           <div className="below-grid today">
             <div className="schedule">
-              <Queue compact />{" "}
-              <section className="card">
-                <h2>Recruiting inbox</h2>
-                <p>
+              <section className="card inbox-preview">
+                <div className="section-heading">
+                  <h2>
+                    Recruiting inbox{" "}
+                    <span className="count">{messages.length}</span>
+                  </h2>
+                  <Link to="/email-updates">Open inbox →</Link>
+                </div>
+                <p className="muted">
                   {emailUpdates.isError
                     ? "Inbox unavailable"
-                    : emailUpdates.data?.connection?.account ||
-                      "Connect Gmail to review recruiting messages"}{" "}
+                    : emailUpdates.isPending
+                      ? "Loading inbox…"
+                      : !emailUpdates.data?.connection
+                        ? "Connect Gmail to review recruiting messages"
+                        : messages.length
+                          ? `${messages.filter((m) => priority(m) === "Action needed").length} flagged for action · Highest priority first`
+                          : "You’re caught up."}
                 </p>
-                {emailUpdates.data?.items?.slice(0, 2).map((m, i) => (
-                  <p key={i}>
-                    <strong>{m.category}</strong> · {m.subject}
-                  </p>
+                {messages.slice(0, unfinished?.length ? 2 : 5).map((m) => (
+                  <Link key={m.id} to={"/email-updates#message-" + m.id}>
+                    <span className="mail-tag" data-tier={priority(m)}>
+                      {m.category}
+                    </span>
+                    <span>{m.subject || "(No subject)"}</span>
+                  </Link>
                 ))}
-
-                <Link to="/email-updates">
-                  {emailUpdates.data?.connection
-                    ? "Review messages (" + emailUpdates.data.pending + ") →"
-                    : "Open email updates →"}
-                </Link>
               </section>
+              <Queue compact />
             </div>
             <div className="schedule">
               <section className="card">
