@@ -170,7 +170,7 @@ try {
 
   assert.equal(
     await restored.locator("#fields > details > summary").first().textContent(),
-    "Ready to fill (4)",
+    "Ready to fill (3)",
   );
   await restored.getByText(/Possible duplicate employment fragments/).waitFor();
   const graduation = restored
@@ -228,6 +228,15 @@ try {
   await restored.getByText(/Scan complete|Partial scan finished/).waitFor();
   assert.equal(await restored.locator("#scan").isEnabled(), true);
   await restored.locator("#track > summary").click();
+  await restored.locator("#company").fill("Cascade Robotics");
+  await restored.locator("#role").fill("Engineering intern");
+  await restored.locator("#later").click();
+  await restored.getByText(/Saved locally/).waitFor({ timeout: 5000 });
+  assert.match(
+    await restored.locator("#saved-jobs").textContent(),
+    /Cascade Robotics/,
+  );
+
   await restored
     .locator("#submission-status")
     .selectOption("Submission in progress");
@@ -261,6 +270,51 @@ try {
       .excerpt,
     "Synthetic employer receipt: application received.",
   );
+  await employer.bringToFront();
+  await employer.goto("http://127.0.0.1:" + server.address().port + "/review");
+  await employer.setContent(`<form>
+    <label>Graduation date<input value="June 2027"></label>
+    <label>GPA<input value="3.4"></label>
+    <label>Are you a citizen or permanent resident?<input></label>
+    <section><h3>Résumé</h3><p>Old.pdf</p><p>Uploaded on December 5</p></section>
+  </form>`);
+  await restored.locator("#scan").click();
+  await restored
+    .getByText(/Saved · Graduation: January 2028/)
+    .waitFor({ timeout: 5000 });
+  await restored.getByText("Prefilled: June 2027").waitFor();
+  await restored.getByText(/Review citizenship/).waitFor();
+  await restored.getByText(/Choose the institution/).waitFor();
+  await restored.getByText(/Selected résumé · Old.pdf · December 5/).waitFor();
+  await restored.getByText(/Set intended résumé/).click();
+  await restored.locator("#intended-file").fill("New.pdf");
+  await restored.locator("#set-file").click();
+  await restored
+    .getByText(/Résumé mismatch/)
+    .first()
+    .waitFor();
+  const date = restored
+    .locator("article")
+    .filter({ hasText: "Graduation date" });
+  await date.scrollIntoViewIfNeeded();
+  await restored.screenshot({ path: join(dir, "conflict.png") });
+  await date.locator("input[type=checkbox]").check();
+  assert(await restored.locator("#fill").isDisabled());
+  await employer
+    .locator("section p")
+    .first()
+    .evaluate((el) => (el.textContent = "New.pdf"));
+  await restored.locator("#scan").click();
+  await restored.getByText(/Selected résumé · New.pdf/).waitFor();
+  await date.locator("input[type=checkbox]").check();
+  await restored.locator("#fill").click();
+  await restored.getByText(/Fill finished/).waitFor();
+  assert.equal(
+    await employer.locator("input").first().inputValue(),
+    "January 2028",
+  );
+  assert.equal(await employer.locator("input").nth(1).inputValue(), "3.4");
+  await restored.screenshot({ path: join(dir, "review.png") });
   await handoff.goto(
     "https://interview-tracker-careerpath.vercel.app/apply-kit",
   );
@@ -286,8 +340,27 @@ try {
     await restored.locator("#summary").textContent(),
     new RegExp(entries.length + " saved answers"),
   );
+  await handoff.evaluate(() => {
+    window.addEventListener("careerpath-save-job", (e) => {
+      const { owner, job, requestId } = JSON.parse(e.detail);
+      if (owner === "test" && job.company === "Cascade Robotics")
+        window.dispatchEvent(
+          new CustomEvent("job-result-" + requestId, {
+            detail: JSON.stringify({ id: "saved" }),
+          }),
+        );
+    });
+  });
+  await restored.locator("details:has(#saved-jobs) > summary").click();
+  await restored.getByText("Import into Careerpath", { exact: true }).click();
+  await restored
+    .getByText(/Saved to Careerpath · To finish/)
+    .waitFor({ timeout: 5000 });
+  await restored
+    .getByText("Import into Careerpath", { exact: true })
+    .waitFor({ state: "detached" });
   console.log(
-    `PASS: real unpacked extension import, all-frame scan, exact native choices, demographic review, read-back, close/reopen, navigation, 320/600px, dark theme, shadow controls, delayed menu, dates, seasons, employment warnings, delayed frame detection and receipt handoff. Screenshots: ${dir}`,
+    `PASS: local fallback and connected import, real unpacked extension import, all-frame scan, exact native choices, demographic review, read-back, close/reopen, navigation, 320/600px, dark theme, shadow controls, delayed menu, dates, seasons, employment warnings, delayed frame detection and receipt handoff. Screenshots: ${dir}`,
   );
 } finally {
   await context?.close();

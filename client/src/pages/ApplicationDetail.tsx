@@ -160,6 +160,17 @@ export default function ApplicationDetail() {
         <ActivityFeed data={a.activities ?? []} />
       </div>
       <section className="card">
+        {Boolean(a.emailUpdates?.length) && (
+          <details>
+            <summary>Linked emails ({a.emailUpdates?.length})</summary>
+            {a.emailUpdates?.map((e) => (
+              <p key={e.id}>
+                {new Date(e.receivedAt).toLocaleDateString()} · {e.category} ·{" "}
+                {e.subject}
+              </p>
+            ))}
+          </details>
+        )}
         <h2>Saved resume reviews</h2>
         {reviews.isPending ? (
           <Loading />

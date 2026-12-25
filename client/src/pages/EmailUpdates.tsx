@@ -276,14 +276,15 @@ export default function EmailUpdates() {
         {!inbox.isPending && inbox.data?.pending === 0 && (
           <p>No emails waiting for review.</p>
         )}
-        <ul className="timeline">
+        <ul className="timeline mail-list">
           {inbox.data?.items.map((email) => (
-            <li key={email.id}>
+            <li key={email.id} data-open={item?.id === email.id}>
               <div>
+                <span className="badge">{email.category}</span>{" "}
                 <strong>{email.subject || "(No subject)"}</strong>
                 <p>
                   {email.sender} · {new Date(email.receivedAt).toLocaleString()}{" "}
-                  · {email.category}
+                  {email.applicationId ? "· Suggested match available" : ""}
                 </p>
                 <div className="actions">
                   <a

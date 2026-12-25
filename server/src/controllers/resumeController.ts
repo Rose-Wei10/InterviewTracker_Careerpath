@@ -73,6 +73,7 @@ export async function getResumes(_req: Request, res: Response) {
         version: true,
         size: true,
         originalName: true,
+        _count: { select: { applications: true } },
       },
     }),
   );

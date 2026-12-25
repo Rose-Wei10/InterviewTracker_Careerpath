@@ -1,3 +1,4 @@
+import { Deadlines } from "./SavedJobs";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -179,6 +180,7 @@ export default function Calendar() {
                         <Plus size={13} />
                       </button>
                     </div>
+                    <Deadlines date={date} />
                     {events.map((event) => (
                       <button
                         key={event.id}
@@ -223,6 +225,7 @@ export default function Calendar() {
                 + Add event on this date
               </button>
             </div>
+            <Deadlines date={selectedDate} />
             <EventList
               items={selected}
               onEdit={setEditing}

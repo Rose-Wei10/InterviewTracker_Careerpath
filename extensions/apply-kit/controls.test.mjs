@@ -224,6 +224,7 @@ test("side panel imports, previews, keeps manual reminders separate and restores
         },
       },
     ])
+    .mockResolvedValueOnce([{ result: {} }])
     .mockResolvedValueOnce([
       { result: [{ index: 0, ok: true, value: "Alex" }] },
     ]);
@@ -581,18 +582,108 @@ test("reads structured job details without submitting", async () => {
 });
 
 test.each([
- ["Lever",'<label>Full name<input name="name"></label><input type="file" aria-label="Resume">',"Full name"],
- ["Ashby",'<label for="ashby">Email</label><input type="email" id="ashby">',"Email"],
- ["Greenhouse",'<label for="first_name">First Name *</label><input id="first_name">',"First Name"],
- ["Workday",'<label>School<input role="combobox" aria-expanded="false"></label>',"School"],
- ["Eightfold",'<label>Country code<select><option value="">Choose</option><option>+1</option></select></label>',"Country code"],
- ["Rippling",'<label>Location<input role="combobox" placeholder="Search"></label>',"Location"],
- ["iCIMS",'<label for="iCIMS">Last Name</label><input id="iCIMS" autocomplete="family-name">',"Last Name"],
-])("%s-style field scan leaves application untouched",async(_,html,label)=>{
- const w=fixture("<form>"+html+'<input type="password"><button>Submit</button></form>');
- const {fields}=await formControls();
- expect(fields).toHaveLength(1);
- expect(fields[0].label).toContain(label);
- expect(w.document.querySelector("input,select").value).toBe("");
- w.close();
+  [
+    "Lever",
+    '<label>Full name<input name="name"></label><input type="file" aria-label="Resume">',
+    "Full name",
+  ],
+  [
+    "Ashby",
+    '<label for="ashby">Email</label><input type="email" id="ashby">',
+    "Email",
+  ],
+  [
+    "Greenhouse",
+    '<label for="first_name">First Name *</label><input id="first_name">',
+    "First Name",
+  ],
+  [
+    "Workday",
+    '<label>School<input role="combobox" aria-expanded="false"></label>',
+    "School",
+  ],
+  [
+    "Eightfold",
+    '<label>Country code<select><option value="">Choose</option><option>+1</option></select></label>',
+    "Country code",
+  ],
+  [
+    "Rippling",
+    '<label>Location<input role="combobox" placeholder="Search"></label>',
+    "Location",
+  ],
+  [
+    "iCIMS",
+    '<label for="iCIMS">Last Name</label><input id="iCIMS" autocomplete="family-name">',
+    "Last Name",
+  ],
+])(
+  "%s-style field scan leaves application untouched",
+  async (_, html, label) => {
+    const w = fixture(
+      "<form>" + html + '<input type="password"><button>Submit</button></form>',
+    );
+    const { fields } = await formControls();
+    expect(fields).toHaveLength(1);
+    expect(fields[0].label).toContain(label);
+    expect(w.document.querySelector("input,select").value).toBe("");
+    w.close();
+  },
+);
+
+test("experience stays scoped to a skill and work context, and unnamed GPAs require a choice", () => {
+  const entries = [
+    { prompt: "Skill · Python · Paid work", answer: "1" },
+    { prompt: "Skill · Python · Coursework", answer: "3" },
+    { prompt: "Skill · Java · Paid work", answer: "2" },
+    { prompt: "Skill · Node.js · Paid work", answer: "0" },
+    { prompt: "GPA · Example · BS", answer: "3.5" },
+    { prompt: "GPA · Other · MS", answer: "3.7" },
+    {
+      prompt: "Are you authorized to work?",
+      answer: "Yes",
+      starterKey: "authorization",
+    },
+  ];
+  const match = (label) => suggestions({ label }, entries);
+  expect(
+    match("How many years of work experience do you have with Python?").choices,
+  ).toEqual([0]);
+  expect(match("Years of coursework experience with Python").suggested).toBe(1);
+  expect(match("Years of work experience with JavaScript").choices).toEqual([]);
+  expect(match("Years of work experience with Node.js").suggested).toBe(3);
+  expect(match("Years of experience with Python").suggested).toBeNull();
+  expect(match("GPA")).toEqual({ choices: [4, 5], suggested: null });
+  expect(
+    match("Are you a citizen or permanent resident authorized to work?")
+      .choices,
+  ).toEqual([]);
+});
+
+test("a one-job override requires approval and cannot overwrite a newer edit", async () => {
+  const w = fixture(
+    '<label>Start date<input value="Available immediately"></label>',
+  );
+  const [field] = (await formControls()).fields;
+  const write = request(field, "2027-01-21");
+  expect((await formControls([write]))[0].ok).toBe(false);
+  w.document.querySelector("input").value = "Manual";
+  expect((await formControls([{ ...write, replace: true }]))[0].ok).toBe(false);
+  expect(w.document.querySelector("input").value).toBe("Manual");
+  w.close();
+});
+
+test("document choices are never eligible for autofill", async () => {
+  const w = fixture(
+    '<fieldset><legend>Résumé</legend><label><input name="file" type="radio" checked>Old.pdf</label><label><input name="file" type="radio">New.pdf</label></fieldset>',
+  );
+  const [field] = (await formControls()).fields;
+  expect(field.manualReason).toContain("résumé");
+  expect(
+    (
+      await formControls([{ ...request(field, "", "New.pdf"), replace: true }])
+    )[0].ok,
+  ).toBe(false);
+  expect(w.document.querySelector("input").checked).toBe(true);
+  w.close();
 });

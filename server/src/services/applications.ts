@@ -48,9 +48,52 @@ async function checkResume(userId: string, resumeId?: string | null) {
   )
     throw new HttpError(404, "Resume not found");
 }
+function linkedInId(link?: string | null) {
+  if (!link) return;
+  try {
+    const url = new URL(link);
+    if (
+      !/^(www\.)?linkedin\.com$/i.test(url.hostname) ||
+      !url.pathname.startsWith("/jobs/")
+    )
+      return;
+    const id =
+      url.pathname.match(/^\/jobs\/view\/(?:[^/]*-)?(\d+)(?:\/|$)/)?.[1] ??
+      url.searchParams.get("currentJobId") ??
+      url.searchParams.get("jobId");
+    return id && /^\d+$/.test(id) ? id : undefined;
+  } catch {
+    return;
+  }
+}
+export function identity(s: string) {
+  const u = new URL(s),
+    id = linkedInId(s);
+  if (id) return "linkedin:" + id;
+  const hs =
+    u.hostname === "app.joinhandshake.com" && u.pathname.match(/\/jobs\/(\d+)/);
+  if (hs) return "handshake:" + hs[1];
+  u.hash = "";
+  for (const key of [...u.searchParams.keys()])
+    if (/^utm_|^trk$/.test(key)) u.searchParams.delete(key);
+  return u.href;
+}
 export async function listApplications(userId: string, input: unknown) {
   const q = listSchema.parse(input),
     where = applicationWhere(userId, q);
+  const jobId = linkedInId(q.jobLink);
+  if (jobId) {
+    const candidates = await prisma.jobApplication.findMany({
+      where: { userId, jobLink: { contains: jobId } },
+      select: { id: true, jobLink: true },
+    });
+    delete where.jobLink;
+    where.id = {
+      in: candidates
+        .filter((a) => linkedInId(a.jobLink) === jobId)
+        .map((a) => a.id),
+    };
+  }
   const [items, total] = await prisma.$transaction([
     prisma.jobApplication.findMany({
       where,
@@ -68,7 +111,7 @@ export async function listApplications(userId: string, input: unknown) {
     totalPages: Math.ceil(total / q.pageSize),
   };
 }
-async function saveEvidence(
+export async function saveEvidence(
   tx: Prisma.TransactionClient,
   userId: string,
   applicationId: string,
@@ -126,6 +169,26 @@ export async function createApplication(userId: string, input: unknown) {
       update: {},
       create: { id: userId },
     });
+    const saved =
+      submissionEvidence && data.jobLink
+        ? await tx.savedJob.findUnique({
+            where: {
+              userId_identity: { userId, identity: identity(data.jobLink) },
+            },
+          })
+        : null;
+    if (saved) {
+      const details = saved.details as { company: string; role: string };
+      if (
+        saved.applicationId ||
+        details.company.toLowerCase() !== data.company.toLowerCase() ||
+        details.role.toLowerCase() !== data.role.toLowerCase()
+      )
+        throw new HttpError(
+          409,
+          "Check the employer, role and existing record in Applications before recording this receipt.",
+        );
+    }
     const record = await tx.jobApplication.create({
       data: {
         ...data,
@@ -139,6 +202,22 @@ export async function createApplication(userId: string, input: unknown) {
       },
     });
     await saveEvidence(tx, userId, record.id, submissionEvidence);
+    if (saved) {
+      const result = await tx.savedJob.updateMany({
+        where: {
+          id: saved.id,
+          userId,
+          updatedAt: saved.updatedAt,
+          applicationId: null,
+        },
+        data: { applicationId: record.id },
+      });
+      if (!result.count)
+        throw new HttpError(
+          409,
+          "Job changed. Check Applications before trying again.",
+        );
+    }
     return record;
   });
 }

@@ -1,4 +1,4 @@
-# Interview Tracker · Careerpath
+# Interview Tracker · Careerpath 4.0
 
 A full-stack job-search workspace for organizing applications, preparing for interviews, and understanding recruiting progress. Built with React, TypeScript, Express, PostgreSQL, Prisma, Clerk and private Vercel Blob storage.
 
@@ -10,10 +10,22 @@ The current workspace shown with synthetic browser-test data.
 
 ![Careerpath mobile Overview in dark mode](docs/screenshots/dashboard-mobile.png)
 
+![Unfinished jobs with deadlines and checklist progress](docs/screenshots/to-finish-desktop.png)
+
+[Mobile To finish preview](docs/screenshots/to-finish-mobile.png)
+
+## Review locally
+
+Run `npm run db:generate` and `npm run preview:review`. The preview uses a temporary PostgreSQL database, test authentication and synthetic files. Once the preview is ready, run `node scripts/workspace-preview.mjs` in another terminal to add four example jobs and refresh the screenshots. Open [To finish](http://127.0.0.1:5179/applications?view=finish). Stopping the preview discards its database.
+
+The API needs the additive saved jobs migration before releasing the updated client. Review the local preview before deploying. Apply Kit connects to the hosted web app, so account synchronization needs both updated releases.
+
 ## Features
 
 - **Workspace:** soft pink, lavender and blue gradients in light mode, with a dark theme and responsive layouts. On desktop, the collapse button sits beside the Careerpath logo, the account button sits at the bottom of the sidebar, and a transparent Careerpath breadcrumb replaces the top banner. Navigation and Match history can collapse independently.
-- **Overview:** total applications, interviews, offers and response rate appear first. The application funnel sits beside recent activity on desktop, with weekly/monthly trends and the action center below. The interview count and rate use current application stages. Totals, offers and funnel stages open filtered applications while preserving the analytics date range. Reminders and manual 30-day review stay independent of that range.
+- **Overview** leads with unfinished jobs, upcoming events, reminders, the recruiting inbox and manual 30-day review. Date filters apply only to analytics.
+- **To finish** keeps opportunities separate from submitted applications. Store the original link, employer portal, deadline, résumé version, next step, blockers and checklist. Attach links to materials. Archive and restore jobs without affecting the funnel.
+- **Record as Applied** requires explicit submission confirmation and an applied date. Add an optional receipt URL. Matching confirmed Apply Kit receipts also close the saved job. Check the employer and role before saving, especially when a job has multiple URLs.
 - **Email updates:** manually sync recruiting emails labeled Careerpath in Gmail, review suggested matches and link messages to applications. Use the connected-account filter guide to copy an exact-sender or sender-plus-recruiting-phrases search and create the Careerpath label filter yourself in Gmail. Read-only permissions and manual sync remain unchanged. See [Gmail setup](docs/GMAIL.md).
 - **Apply Kit:** save private application details and reusable answers across devices, search by topic or answer, and copy individual responses. Starter questions cover software engineering and mentoring, and you can add your own. Use the [free local Chrome side-panel extension](extensions/apply-kit/README.md) to preview saved answers, select fields to fill, and verify retained values beside an employer’s form.
 - **Applications:** create, edit, detail and delete; company/role search; location/status/date filters; sorting; 10 rows per page; notes, salary, HTTP(S) job links, resume selection and event scheduling; quick status updates, removable filter chips and reset filters. Search remains synchronized with browser history.

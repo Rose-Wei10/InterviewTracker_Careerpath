@@ -123,7 +123,7 @@ test("dashboard, theme and mobile navigation remain usable", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(
-    page.getByRole("heading", { name: /Your job search, at a glance/ }),
+    page.getByRole("heading", { name: /^Good (morning|afternoon|evening)/ }),
   ).toBeVisible();
   await expect(
     page.getByText("Total applications", { exact: true }),
@@ -399,8 +399,8 @@ test("all workspace pages fit mobile, tablet and desktop in both themes", async 
         ["Calendar", "calendar", "Calendar."],
         ["Resumes", "resumes", "Resume library."],
         ["Match", "analysis", "Find your fit."],
-        ["Overview", "dashboard", "Your job search, at a glance."],
-      ]) {
+        ["Overview", "dashboard", /^Good (morning|afternoon|evening)/],
+      ] as const) {
         await page.getByRole("link", { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/${path}$`));
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../src/config/prisma";
 import {
   createApplication,
+  listApplications,
   updateApplication,
 } from "../src/services/applications";
 afterAll(() => prisma.$disconnect());
@@ -28,6 +29,19 @@ test("submission evidence is transactional, owner scoped and deduplicated withou
       ...input,
       submissionEvidence: evidence,
     });
+    const jobLink = "https://www.linkedin.com/jobs/view/12345/";
+    await updateApplication(owner, record.id, {
+      jobLink: jobLink + "?trackingId=test",
+    });
+    await createApplication(owner, {
+      ...input,
+      role: "Different role",
+      jobLink: jobLink.replace("12345", "123456"),
+    });
+    expect(
+      (await listApplications(owner, { jobLink })).items.map((a) => a.id),
+    ).toEqual([record.id]);
+    expect((await listApplications(other, { jobLink })).total).toBe(0);
     await Promise.all(
       [1, 2].map(() =>
         updateApplication(owner, record.id, { submissionEvidence: evidence }),
@@ -85,5 +99,43 @@ test("submission evidence is transactional, owner scoped and deduplicated withou
       where: { userId: { in: [owner, other] } },
     });
     await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+  }
+});
+test("confirmed extension receipts close the matching draft exactly once", async () => {
+  if (!process.env.DATABASE_URL?.includes("interview_tracker_test"))
+    throw Error("Disposable test database required");
+  const userId = randomUUID();
+  const job = {
+    company: "Cascade Robotics",
+    role: "Intern",
+    jobLink: "https://www.linkedin.com/jobs/view/123456789/",
+  };
+  await prisma.user.create({ data: { id: userId } });
+  try {
+    const saved = await prisma.savedJob.create({
+      data: { userId, identity: "linkedin:123456789", details: job },
+    });
+    const input = {
+      ...job,
+      appliedDate: "2026-12-25",
+      submissionEvidence: {
+        confirmed: true,
+        confirmedAt: "2026-12-25T10:00:00Z",
+        sourceUrl: "https://example.invalid/receipt",
+      },
+    };
+    await expect(
+      createApplication(userId, { ...input, role: "Different role" }),
+    ).rejects.toThrow("Check the employer");
+    const result = await createApplication(userId, input);
+    expect(
+      (await prisma.savedJob.findUniqueOrThrow({ where: { id: saved.id } }))
+        .applicationId,
+    ).toBe(result.id);
+    await expect(createApplication(userId, input)).rejects.toThrow();
+    expect(await prisma.jobApplication.count({ where: { userId } })).toBe(1);
+  } finally {
+    await prisma.jobApplication.deleteMany({ where: { userId } });
+    await prisma.user.delete({ where: { id: userId } });
   }
 });

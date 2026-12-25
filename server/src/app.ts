@@ -1,3 +1,4 @@
+import savedJobs from "./routes/savedJobs";
 import "dotenv/config";
 import { validateEnv } from "./config/env";
 import express from "express";
@@ -98,6 +99,7 @@ export function createApp(
     res.set("Cache-Control", "no-store");
     next();
   });
+  app.use("/api/saved-jobs", savedJobs);
   app.use("/api/apply-kit", applyKitRoutes);
   app.use("/api/events", eventRoutes);
   app.use("/api/email-updates", gmailRoutes);

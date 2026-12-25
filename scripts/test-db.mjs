@@ -179,6 +179,7 @@ try {
       "utf8",
     ),
   );
+  await preserve.query(await readFile("server/prisma/migrations/20261225000000_saved_jobs/migration.sql", "utf8"));
   await run("./node_modules/.bin/prisma", [
     "migrate",
     "diff",

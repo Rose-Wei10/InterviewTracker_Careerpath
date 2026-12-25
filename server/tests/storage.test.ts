@@ -33,6 +33,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 it("stores privately and scopes one-minute download access to one object", async () => {
+  vi.stubEnv("RESUME_STORAGE_PROVIDER", "blob");
   vi.stubEnv("BLOB_STORE_ID", "store-test");
   const pathname = "resumes/alice/unique.pdf",
     bytes = Buffer.from("%PDF-");

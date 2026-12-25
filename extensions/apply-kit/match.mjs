@@ -6,6 +6,19 @@ const normalize = (text) =>
     .trim();
 
 const aliases = {
+  start: [
+    "start date",
+    "available start date",
+    "when can you start",
+    "when are you available to start",
+  ],
+  graduation: [
+    "graduation date",
+    "expected graduation date",
+    "expected graduation",
+    "graduation",
+    "graduation month and year",
+  ],
   "first-name": ["first name", "given name", "given-name"],
   "last-name": ["last name", "surname", "family name"],
   "preferred-name": ["preferred name", "nickname"],
@@ -143,7 +156,51 @@ export function clearProfileMatch(field, entry) {
     !needsReview(field, entry)
   );
 }
+export const citizenship =
+  /\b(citizen\w*|nationality|permanent residen\w*|green card)\b/i;
+export const reviewTopic =
+  /\b(relocat\w*|willing to move|salary|pay|compensation|qualifications?|proficien\w*|tools?|experience|gpa|grade point average|graduation|start date|available to start|when can you start|use[ds]? (?:any |an? )?(?:ai|artificial intelligence))\b/i;
+
 export function suggestions(field, entries) {
+  const context = field.context || field.label;
+  if (citizenship.test(field.label) || citizenship.test(context))
+    return { choices: [], suggested: null };
+  if (/\b(gpa|grade point average)\b/i.test(field.label)) {
+    const choices = entries.flatMap((e, i) =>
+      e.starterKey === "gpa" || /^GPA · /.test(e.prompt) ? [i] : [],
+    );
+    return { choices, suggested: null };
+  }
+  if (/\byears?\b/i.test(context) && /experience|using|worked/i.test(context)) {
+    const type = /coursework|academic/i.test(context)
+      ? "Coursework"
+      : /personal projects/i.test(context)
+        ? "Personal projects"
+        : /\b(work|paid|professional|employment)\b/i.test(context)
+          ? "Paid work"
+          : "";
+    const choices = entries.flatMap((e, i) => {
+      const [kind, skill, scope] = e.prompt.split(" · ");
+      if (
+        kind !== "Skill" ||
+        !skill ||
+        !scope ||
+        (type && scope !== type) ||
+        !/^\d+(?:\.\d+)?$/.test(e.answer)
+      )
+        return [];
+      const escaped = skill.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+      return new RegExp("(?<![\\w+#])" + escaped + "(?![\\w+#])", "i").test(
+        context,
+      )
+        ? [i]
+        : [];
+    });
+    return {
+      choices,
+      suggested: type && choices.length === 1 ? choices[0] : null,
+    };
+  }
   const label = normalize(field.label);
   if (
     /^(start|end|from|to) date$/.test(label) &&
@@ -211,6 +268,11 @@ export function suggestions(field, entries) {
   const bareLocation = label === "location";
   const ranks = entries
     .map((entry, index) => {
+      if (
+        /^(Skill|GPA) · /.test(entry.prompt) ||
+        citizenship.test(entry.prompt)
+      )
+        return { index, score: 0 };
       const target = answerContext(field),
         source = answerContext(entry);
       if (target !== "unknown" && source !== "unknown" && target !== source)
@@ -254,6 +316,8 @@ export function suggestions(field, entries) {
 
 export function needsReview(field, entry) {
   return (
+    citizenship.test(field.label) ||
+    reviewTopic.test(field.label) ||
     entry?.review ||
     !!(entry && graduationSeason(field, entry.answer || "")) ||
     /\b(salary|compensation|pay|wage|eligib\w*|consent|agree|acknowledg\w*|certif\w*|conflict\w*|government official|previous employee|referral|business interest|competes?|related to|relationship|sponsor\w*|visa|work authori[sz]\w*|eligible to work|legally authori[sz]\w*|why\s+(?:do|are|would|this|our)|motivation)\b/i.test(

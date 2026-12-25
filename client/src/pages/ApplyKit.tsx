@@ -20,9 +20,13 @@ type Entry = {
   prompt: string;
   answer: string;
   revision: number;
+  updatedAt: string;
 };
 type Kit = { categories: string[]; starters: Starter[]; entries: Entry[] };
 type Draft = {
+  kind?: "Skill" | "GPA";
+  detail?: string;
+  context?: string;
   entry?: Entry;
   starter?: Starter;
   category: string;
@@ -61,19 +65,26 @@ export default function ApplyKit() {
         return;
       }
       const { entry, starter, category, prompt, answer } = input.draft;
+      const label = input.draft.kind
+        ? [
+            input.draft.kind,
+            input.draft.detail?.trim(),
+            input.draft.context?.trim(),
+          ].join(" · ")
+        : prompt;
       if (entry)
         await api.patch(
           `/apply-kit/${entry.id}`,
           entry.starterKey
             ? { revision: entry.revision, answer }
-            : { revision: entry.revision, category, prompt, answer },
+            : { revision: entry.revision, category, prompt: label, answer },
         );
       else
         await api.post(
           "/apply-kit",
           starter
             ? { starterKey: starter.starterKey, answer }
-            : { category, prompt, answer },
+            : { category, prompt: label, answer },
         );
     },
     onSuccess: async (_data, input) => {
@@ -90,9 +101,15 @@ export default function ApplyKit() {
     answer?: string;
   }) =>
     (filter === "All" || filter === item.category) &&
-    `${item.prompt} ${item.answer ?? ""}`
+    search
+      .trim()
       .toLowerCase()
-      .includes(search.trim().toLowerCase());
+      .split(/\s+/)
+      .every((word) =>
+        `${item.category} ${item.prompt} ${item.answer ?? ""}`
+          .toLowerCase()
+          .includes(word),
+      );
   const entries = kit.data?.entries ?? [];
   const starters = kit.data?.starters ?? [];
   const saved = entries.filter(matches);
@@ -110,6 +127,15 @@ export default function ApplyKit() {
       value && "id" in value
         ? {
             entry: value,
+            ...(/^(Skill|GPA) · [^·]+ · [^·]+$/.test(value.prompt)
+              ? {
+                  kind: value.prompt.startsWith("Skill")
+                    ? ("Skill" as const)
+                    : ("GPA" as const),
+                  detail: value.prompt.split(" · ")[1],
+                  context: value.prompt.split(" · ")[2],
+                }
+              : {}),
             category: value.category,
             prompt: value.prompt,
             answer: value.answer,
@@ -147,13 +173,16 @@ export default function ApplyKit() {
       format: "careerpath-apply-kit",
       version: 1,
       careerpathOrigin: window.location.origin,
-      entries: entries.map(({ starterKey, prompt, answer }) => ({
+      entries: entries.map(({ starterKey, prompt, answer, updatedAt }) => ({
         starterKey,
         prompt,
         answer,
-        review: starters.some(
-          (starter) => starter.starterKey === starterKey && starter.review,
-        ),
+        ...(/^(Skill|GPA) · /.test(prompt) ? { reviewedAt: updatedAt } : {}),
+        review:
+          /^(Skill|GPA) · /.test(prompt) ||
+          starters.some(
+            (starter) => starter.starterKey === starterKey && starter.review,
+          ),
       })),
     });
   }
@@ -166,8 +195,30 @@ export default function ApplyKit() {
         }),
       );
     }
+    async function saveJob(event: Event) {
+      const { owner, job, requestId } = JSON.parse(
+        (event as CustomEvent).detail,
+      );
+      if (!api.userId || owner !== api.userId) return;
+      let result;
+      try {
+        result = await api.post("/saved-jobs", job);
+        void qc.invalidateQueries({ queryKey: ["saved-jobs", owner] });
+      } catch (e) {
+        result = { error: errorMessage(e) };
+      }
+      window.dispatchEvent(
+        new CustomEvent("job-result-" + requestId, {
+          detail: JSON.stringify(result),
+        }),
+      );
+    }
+    window.addEventListener("careerpath-save-job", saveJob);
     window.addEventListener("careerpath-request", request);
-    return () => window.removeEventListener("careerpath-request", request);
+    return () => {
+      window.removeEventListener("careerpath-save-job", saveJob);
+      window.removeEventListener("careerpath-request", request);
+    };
   });
   async function copyAutofillData() {
     try {
@@ -196,6 +247,24 @@ export default function ApplyKit() {
           >
             Copy autofill data
           </button>
+          {(["Skill", "GPA"] as const).map((kind) => (
+            <button
+              key={kind}
+              disabled={!kit.data}
+              onClick={() => {
+                mutation.reset();
+                setDraft({
+                  kind,
+                  category: "Profile",
+                  prompt: "",
+                  answer: "",
+                  context: kind === "Skill" ? "Paid work" : "",
+                });
+              }}
+            >
+              Add {kind === "Skill" ? "skill experience" : "GPA"}
+            </button>
+          ))}
           <button
             className="primary"
             disabled={!kit.data}
@@ -267,7 +336,14 @@ export default function ApplyKit() {
                         <div className="apply-kit-row" key={entry.id}>
                           <div>
                             <strong>{entry.prompt}</strong>
-                            {starterFor(entry)?.review && (
+                            {/^(Skill|GPA) · /.test(entry.prompt) && (
+                              <p className="muted">
+                                Last reviewed{" "}
+                                {new Date(entry.updatedAt).toLocaleDateString()}
+                              </p>
+                            )}
+                            {(starterFor(entry)?.review ||
+                              /^(Skill|GPA) · /.test(entry.prompt)) && (
                               <span className="badge">
                                 Review before pasting
                               </span>
@@ -366,11 +442,15 @@ export default function ApplyKit() {
       {draft && (
         <Modal
           title={
-            draft.entry
-              ? "Edit answer"
-              : draft.starter
-                ? "Save starter answer"
-                : "Add question"
+            draft.kind
+              ? draft.kind === "Skill"
+                ? "Skill experience"
+                : "Institution GPA"
+              : draft.entry
+                ? "Edit answer"
+                : draft.starter
+                  ? "Save starter answer"
+                  : "Add question"
           }
           onClose={() => {
             if (!mutation.isPending) setDraft(undefined);
@@ -382,7 +462,51 @@ export default function ApplyKit() {
               if (!mutation.isPending) mutation.mutate({ draft });
             }}
           >
-            {draft.starter || draft.entry?.starterKey ? (
+            {draft.kind ? (
+              <>
+                <label>
+                  {draft.kind === "Skill" ? "Skill" : "Institution"}
+                  <input
+                    required
+                    maxLength={120}
+                    pattern="[^·]+"
+                    value={draft.detail || ""}
+                    onChange={(e) =>
+                      setDraft({ ...draft, detail: e.target.value })
+                    }
+                  />
+                </label>
+                {draft.kind === "Skill" ? (
+                  <label>
+                    Experience type
+                    <select
+                      value={draft.context}
+                      onChange={(e) =>
+                        setDraft({ ...draft, context: e.target.value })
+                      }
+                    >
+                      <option>Paid work</option>
+                      <option>Coursework</option>
+                      <option>Personal projects</option>
+                    </select>
+                  </label>
+                ) : (
+                  <label>
+                    Degree
+                    <input
+                      required
+                      maxLength={120}
+                      pattern="[^·]+"
+                      value={draft.context}
+                      onChange={(e) =>
+                        setDraft({ ...draft, context: e.target.value })
+                      }
+                    />
+                  </label>
+                )}
+                <p>Save only confirmed values. Leave unknowns blank.</p>
+              </>
+            ) : draft.starter || draft.entry?.starterKey ? (
               <p>{draft.prompt}</p>
             ) : (
               <>
@@ -413,14 +537,34 @@ export default function ApplyKit() {
               </>
             )}
             <label>
-              Answer
-              <textarea
-                required
-                rows={6}
-                maxLength={10000}
-                value={draft.answer}
-                onChange={(e) => setDraft({ ...draft, answer: e.target.value })}
-              />
+              {draft.kind ? (
+                <>
+                  {draft.kind === "Skill" ? "Confirmed years" : "GPA"}
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={draft.answer}
+                    onChange={(e) =>
+                      setDraft({ ...draft, answer: e.target.value })
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  Answer
+                  <textarea
+                    required
+                    rows={6}
+                    maxLength={10000}
+                    value={draft.answer}
+                    onChange={(e) =>
+                      setDraft({ ...draft, answer: e.target.value })
+                    }
+                  />
+                </>
+              )}
             </label>
             <p className="muted">
               Keep passwords, government IDs and financial details out of saved
@@ -442,7 +586,9 @@ export default function ApplyKit() {
                 disabled={
                   mutation.isPending ||
                   !draft.answer.trim() ||
-                  !draft.prompt.trim()
+                  (!draft.kind
+                    ? !draft.prompt.trim()
+                    : !draft.detail?.trim() || !draft.context?.trim())
                 }
               >
                 {mutation.isPending ? "Saving…" : "Save"}

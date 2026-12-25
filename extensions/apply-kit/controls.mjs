@@ -178,28 +178,42 @@ export async function formControls(approved = null, inspect = null) {
           .map((other) => other.name),
       ).size > 1 &&
       !el.closest("[role=radiogroup]");
-    const manualReason = mixedQuestions
-      ? "Several radio questions share this fieldset. Review each question directly on the form."
-      : /\b(consent|agree|acknowledg|certif|privacy (?:statement|notice)|terms(?: of| and conditions)?|nondisclosure|code of conduct|nda|signature)/i.test(
+    const documentChoice =
+      kind !== "text" &&
+      (/r[eé]sum[eé]|\bcv\b/i.test(question) ||
+        members.some((member) => /\.(pdf|docx?)\b/i.test(label(member))));
+    const manualReason = documentChoice
+      ? "Choose the résumé directly on this form and verify the filename and upload date."
+      : /\b(citizen\w*|permanent residen\w*|nationality|green card)\b/i.test(
             [
               question,
-              ...members.map((member) => label(member)),
-              el.name,
-              el.id,
-            ]
-              .join(" ")
-              .replace(/([a-z])([A-Z])/g, "$1 $2")
-              .replace(/[_-]/g, " "),
+              text(el.closest("fieldset")?.querySelector("legend")),
+            ].join(" "),
           )
-        ? "Legal acknowledgment: complete directly on the employer form."
-        : el.type !== "date" &&
-            (el.matches("[role=spinbutton]") ||
-              (/date/i.test(
-                el.closest("[role=group]")?.getAttribute("aria-label") || "",
-              ) &&
-                el.type === "text"))
-          ? "Segmented date: select the date through the employer calendar."
-          : null;
+        ? "Review citizenship or residency directly on the form. Work authorization and sponsorship cannot answer this."
+        : mixedQuestions
+          ? "Several radio questions share this fieldset. Review each question directly on the form."
+          : /\b(consent|agree|acknowledg|certif|privacy (?:statement|notice)|terms(?: of| and conditions)?|nondisclosure|code of conduct|nda|signature)/i.test(
+                [
+                  question,
+                  ...members.map((member) => label(member)),
+                  el.name,
+                  el.id,
+                ]
+                  .join(" ")
+                  .replace(/([a-z])([A-Z])/g, "$1 $2")
+                  .replace(/[_-]/g, " "),
+              )
+            ? "Legal acknowledgment: complete directly on the employer form."
+            : el.type !== "date" &&
+                (el.matches("[role=spinbutton]") ||
+                  (/date/i.test(
+                    el.closest("[role=group]")?.getAttribute("aria-label") ||
+                      "",
+                  ) &&
+                    el.type === "text"))
+              ? "Segmented date: select the date through the employer calendar."
+              : null;
     const optionNodes = () => {
       if (kind === "select")
         return [...el.options].filter((o) => !o.disabled && o.value !== "");
@@ -499,7 +513,7 @@ export async function formControls(approved = null, inspect = null) {
     const { el, kind, optionNodes, optionText, openMenu, closeMenu } = node;
     try {
       if (kind === "text") {
-        if (node.current()) {
+        if (node.current() && !request.replace) {
           fail("Existing text preserved.");
           continue;
         }

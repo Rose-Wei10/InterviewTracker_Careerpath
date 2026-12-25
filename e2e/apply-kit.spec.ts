@@ -62,6 +62,22 @@ test("Apply Kit saves, searches, copies and removes reusable answers", async ({
     "I ask learners to repeat a short dance pattern.",
   );
 
+  await page.getByLabel("Search Apply Kit").fill("");
+  await page.getByRole("button", { name: "Add skill experience" }).click();
+  await dialog.getByLabel("Skill").fill("Python");
+  await dialog.getByLabel("Experience type").selectOption("Coursework");
+  await dialog.getByLabel("Confirmed years").fill("2");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Skill · Python · Coursework")).toBeVisible();
+  await page.getByRole("button", { name: "Add GPA" }).click();
+  await dialog.getByLabel("Institution").fill("Example College");
+  await dialog.getByLabel("Degree").fill("BS");
+  await dialog.getByLabel("GPA", { exact: true }).fill("3.5");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("GPA · Example College · BS")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Last reviewed/)).toHaveCount(2);
+  await page.getByLabel("Search Apply Kit").fill("dance pattern");
   const otherContext = await context.browser()!.newContext({
     baseURL: "http://127.0.0.1:5179",
     extraHTTPHeaders: { "x-browser-test-user": owner },

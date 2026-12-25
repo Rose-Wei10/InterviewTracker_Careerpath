@@ -1,3 +1,4 @@
+import { Queue, useJobs } from "./SavedJobs";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -21,6 +22,8 @@ export default function Dashboard() {
   >(undefined);
   const api = useApi(),
     { user } = useUser();
+  const unfinished = useJobs().data?.filter((j) => !j.details.archived);
+  const hour = new Date().getHours();
   const [range, setRange] = useState("90"),
     [period, setPeriod] = useState<"weekly" | "monthly">("weekly");
   const [custom, setCustom] = useState({ from: "", to: "" });
@@ -42,8 +45,13 @@ export default function Dashboard() {
     return `/applications?${params}`;
   }
   const emailUpdates = useQuery({
-    queryKey: ["email-update-count", api.userId],
-    queryFn: () => api.get<{ pending: number }>("/email-updates/count"),
+    queryKey: ["overview-inbox", api.userId],
+    queryFn: () =>
+      api.get<{
+        pending: number;
+        connection: { account: string } | null;
+        items: { subject: string; category: string }[];
+      }>("/email-updates"),
   });
   const query = useQuery({
     queryKey: ["dashboard", api.userId, from, to],
@@ -56,11 +64,18 @@ export default function Dashboard() {
       <div className="page-heading">
         <div>
           <h1>
-            Your job search, at a glance<span className="heading-dot">.</span>
+            Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}
+            {user?.firstName ? ", " + user.firstName : ""}
           </h1>
           <p>
-            Welcome back{user?.firstName ? `, ${user.firstName}` : ""}. Let’s
-            turn opportunities into your next chapter.
+            {unfinished && query.data
+              ? unfinished.length +
+                " unfinished jobs · " +
+                query.data.attentionCount +
+                " events needing attention · " +
+                query.data.upcomingCount +
+                " upcoming"
+              : "Your job search, at a glance"}
           </p>
         </div>
         <div className="actions">
@@ -84,55 +99,69 @@ export default function Dashboard() {
         <>
           <div className="section-kicker">
             <h2>Today’s priorities</h2>
-            <p>
-              What needs attention now · Independent of the analytics date range
-            </p>
           </div>
-          <div className="below-grid">
-            <section className="card">
-              <div className="section-heading">
-                <h2>
-                  Needs attention{" "}
-                  <span className="count">{query.data.attentionCount}</span>
-                </h2>
-              </div>
-              <p className="muted">
-                Due reminders and overdue unfinished events
-              </p>
-              <EventList
-                items={query.data.attention}
-                onEdit={setEventEditing}
-                empty="You're all caught up. No event reminders need attention."
-              />
-              {query.data.attentionCount > query.data.attention.length && (
-                <Link to="/calendar?view=attention">
-                  View all {query.data.attentionCount} events needing attention
-                  →
+          <div className="below-grid today">
+            <div className="schedule">
+              <Queue compact />{" "}
+              <section className="card">
+                <h2>Recruiting inbox</h2>
+                <p>
+                  {emailUpdates.isError
+                    ? "Inbox unavailable"
+                    : emailUpdates.data?.connection?.account ||
+                      "Connect Gmail to review recruiting messages"}{" "}
+                </p>
+                {emailUpdates.data?.items?.slice(0, 2).map((m, i) => (
+                  <p key={i}>
+                    <strong>{m.category}</strong> · {m.subject}
+                  </p>
+                ))}
+
+                <Link to="/email-updates">
+                  {emailUpdates.data?.connection
+                    ? "Review messages (" + emailUpdates.data.pending + ") →"
+                    : "Open email updates →"}
                 </Link>
-              )}
-            </section>
-            <section className="card">
-              <div className="section-heading">
-                <h2>
-                  Upcoming events{" "}
-                  <span className="count">{query.data.upcomingCount}</span>
-                </h2>
-                <Link to="/calendar">View calendar →</Link>
-              </div>
-              <p className="muted">Your next seven days</p>
-              <EventList items={query.data.upcoming} onEdit={setEventEditing} />
-            </section>
-            <section className="card">
-              <h2>Recruiting inbox</h2>
-              <p>
-                Check interview requests, assessment deadlines and missing
-                documents.
-              </p>
-              <Link to="/email-updates">
-                Review messages ({emailUpdates.data?.pending ?? 0}) →
-              </Link>
-            </section>
-            <GhostReview count={query.data.ghostCount} />
+              </section>
+            </div>
+            <div className="schedule">
+              <section className="card">
+                <div className="section-heading">
+                  <h2>
+                    Needs attention{" "}
+                    <span className="count">{query.data.attentionCount}</span>
+                  </h2>
+                </div>
+
+                <EventList
+                  items={query.data.attention.slice(0, 3)}
+                  onEdit={setEventEditing}
+                  empty="No reminders due."
+                />
+                {query.data.attentionCount >
+                  Math.min(query.data.attention.length, 3) && (
+                  <Link to="/calendar?view=attention">
+                    View all {query.data.attentionCount} events needing
+                    attention →
+                  </Link>
+                )}
+              </section>
+              <section className="card">
+                <div className="section-heading">
+                  <h2>
+                    Upcoming events{" "}
+                    <span className="count">{query.data.upcomingCount}</span>
+                  </h2>
+                  <Link to="/calendar">View calendar →</Link>
+                </div>
+                <p className="muted">Your next seven days</p>
+                <EventList
+                  items={query.data.upcoming.slice(0, 3)}
+                  onEdit={setEventEditing}
+                />
+              </section>
+              <GhostReview count={query.data.ghostCount} />
+            </div>
           </div>
           <div className="section-heading overview-heading">
             <h2>Application analytics</h2>

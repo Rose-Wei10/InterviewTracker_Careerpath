@@ -126,6 +126,11 @@ router.get("/:id", async (req, res) => {
   const application = await prisma.jobApplication.findFirstOrThrow({
     where: { id, userId },
     include: {
+      emailUpdates: {
+        where: { userId },
+        select: { id: true, subject: true, receivedAt: true, category: true },
+        orderBy: { receivedAt: "desc" },
+      },
       activities: { orderBy: { createdAt: "desc" }, take: 200 },
       interviews: {
         where: { category: "Interview" },
@@ -164,16 +169,14 @@ router.post("/:id/interviews", async (req, res) => {
   const data = interviewSchema.parse(req.body);
   const id = String(req.params.id);
   await ownApplication(res.locals.userId, id);
-  res
-    .status(201)
-    .json(
-      await saveEvent(res.locals.userId, {
-        ...data,
-        startsAt: data.startsAt.toISOString(),
-        category: "Interview",
-        applicationId: id,
-      }),
-    );
+  res.status(201).json(
+    await saveEvent(res.locals.userId, {
+      ...data,
+      startsAt: data.startsAt.toISOString(),
+      category: "Interview",
+      applicationId: id,
+    }),
+  );
 });
 router.patch("/:id/interviews/:interviewId", async (req, res) => {
   const data = interviewUpdateSchema.parse(req.body),

@@ -64,3 +64,21 @@ Gmail requires all four server settings in Production and the exact hosted `/ema
 Open the signed-in production Apply Kit page after the matching web release, keep it open and choose Connect Careerpath in the panel. Grant access only to that Careerpath origin. The panel reads the current answer export when scanning. The web tab refreshes answers every minute. Forget saved session clears session data and requests removal of the optional host permission. Paste remains available.
 
 Optional profile autofill runs on scan and subsequent supported steps. Review other fields individually. Save this answer opens a blank draft with the question populated. Save for later stores links in this browser profile. Structured JobPosting data can prefill the receipt handoff. Review all values and confirm receipt before recording.
+
+## Application review in 3.1
+
+Add skill experience separately for paid work, coursework and personal projects. Enter only confirmed years. Add each GPA with its institution and degree. Saving records the review date. Choose the relevant GPA yourself. Citizenship and permanent residency questions always stay on the employer form.
+
+In the panel, compare prefilled answers with the saved values. For a different date or answer, open **Application-only answer / option**, save the override and individually approve the replacement. This leaves the Careerpath library unchanged. The employer controls whether your edits affect its saved profile. Change existing autocomplete and checkbox values on the form.
+
+Set the intended résumé filename and, optionally, its displayed upload date for this job. The panel checks visible document previews and selected cards during scans and before filling. Hidden details require manual verification. A native file input alone cannot confirm upload success. Review each open tab after changing files. Detected uploads, mismatches or rate limits pause filling. Check for an existing receipt before retrying.
+
+The session checklist groups identical questions with the same context. Open the original job via its LinkedIn job ID instead of reloading a temporary form. Confirm a receipt and employer before handing off. The website checks LinkedIn ID variants and blocks editing a different employer through that handoff. For other providers, compare exact links and check for duplicates manually.
+
+## Careerpath 4.0 saved jobs
+
+Keep the signed-in Apply Kit page open and use **Connect Careerpath**. On the employer page, scan and open **Save for later or record an application**. Check the position, company and original posting link before choosing **Save for later**. The panel reports a successful save only after the account acknowledges it.
+
+If disconnected, the panel keeps a local bookmark. After reconnecting, expand **Saved jobs** and choose **Import into Careerpath** for each bookmark you want to transfer. The bookmark is removed locally only after a successful save. Use **Open To finish in Careerpath** to manage checklists, deadlines and employer links. A saved URL cannot restore an expired employer login.
+
+Neither the checklist nor a completed scan confirms submission. Only record an application after verifying submission. The extension never submits an employer form.

@@ -4,7 +4,7 @@ Mode: Operate. The user’s supplied pastel-gradient/neumorphism brief is the vi
 
 ## Preserve
 
-Keep the existing Careerpath briefcase logo, spelling/capitalization, wording, page titles, navigation labels, account controls, routes, page structure, data and workflows. The reference image is styling inspiration, not a specification for new product content. Do not introduce its example counts, C logo, Analytics destination, notifications, search, DOCX uploads or drag-and-drop behavior. Keep both collapse controls. Put the navigation toggle next to the brand and the account above the theme toggle on desktop. The transparent Careerpath breadcrumb shares the page background. On Overview, put the four metrics first, pair the application funnel with recent activity, then show the full-width trend and action center. Keep the interview rate beside the current-stage interview count and label the date filters separately from unfiltered reminders. No backend, API, storage or schema changes belong to this update.
+Keep the existing Careerpath briefcase logo, spelling/capitalization, wording, page titles, navigation labels, account controls, routes, page structure, data and workflows. The reference image is styling inspiration, not a specification for new product content. Do not introduce its example counts, C logo, Analytics destination, notifications, search, DOCX uploads or drag-and-drop behavior. Keep both collapse controls. Put the navigation toggle next to the brand and the account above the theme toggle on desktop. The transparent Careerpath breadcrumb shares the page background. On Overview, lead with next steps and schedule, followed by the four metrics, application funnel, recent activity and trend. Keep the interview rate beside the current-stage interview count and label the date filters separately from unfiltered reminders. Saved jobs have separate storage and never count toward submitted statistics.
 
 ## Palette and surfaces
 
@@ -25,3 +25,9 @@ Transitions remain short, with at most a 2px resume-card hover lift. Reduced-mot
 ## Verification
 
 Check all pages at 390/768/1440px in light and dark, including long labels, empty/error/loading states, status changes, upload and review, pagination, collapsed panels and keyboard dialogs. Visual reference requirements override mechanical anti-gradient or anti-shadow findings; contrast, overflow and accessibility findings still need correction.
+
+## Careerpath 4.0
+
+Use the lavender ground and restrained pink and blue highlights around readable panels. Keep the main action beside the page title. Applications uses a compact two-button switch below the title. Show the company and role together, with a plain-language next action, a deadline and actual checklist counts. Keep the right edge for Continue. At small widths stack the next action below the job.
+
+Overview uses independent columns so a short queue can sit directly above the inbox. Stack the columns below 900px. Keep the schedule and saved deadlines independent of the analytics range. Label all stages and overdue dates with text, including in dark mode.

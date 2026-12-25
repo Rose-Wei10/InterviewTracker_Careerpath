@@ -88,6 +88,7 @@ export default function AddApplicationModal({
       await invalidateUserQueries(qc, api.userId, [
         "application",
         "applications",
+        "saved-jobs",
         "dashboard",
       ]);
       toast.success(application ? "Application updated" : "Application added");

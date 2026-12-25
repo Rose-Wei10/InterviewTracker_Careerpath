@@ -1,3 +1,4 @@
+import { Queue } from "./SavedJobs";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -66,7 +67,9 @@ export default function Applications() {
     ),
     [deleting, setDeleting] = useState<Application | null>(null);
   const [scheduling, setScheduling] = useState<Application | null>(null);
+  const [expanded, expand] = useState(false);
   const recordLink = params.get("recordLink");
+  const recordedCompany = params.get("record-company")?.trim().toLowerCase();
   const duplicates = useQuery({
     queryKey: ["applications", api.userId, "job-link", recordLink],
     enabled: Boolean(recordLink),
@@ -95,6 +98,7 @@ export default function Applications() {
   };
   const query = useQuery({
     queryKey: ["applications", api.userId, filters],
+    enabled: params.get("view") !== "finish",
     queryFn: () => api.get<Page<Application>>("/applications", filters),
     placeholderData: keepPreviousData,
   });
@@ -180,185 +184,229 @@ export default function Applications() {
   }
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1>
-            Applications<span className="heading-dot">.</span>
-          </h1>
-          <p>Keep the details together. Focus on what comes next.</p>
-        </div>
-        <button className="primary" onClick={() => setEditing(null)}>
-          <Plus size={17} /> Add application
+      <div className="page-heading jobhead">
+        <h1>
+          Applications<span className="heading-dot">.</span>
+        </h1>
+        {params.get("view") === "finish" ? (
+          <button
+            className="primary"
+            onClick={() => setParams({ view: "finish", job: "new" })}
+          >
+            <Plus size={17} /> Save a job
+          </button>
+        ) : (
+          <button className="primary" onClick={() => setEditing(null)}>
+            <Plus size={17} /> Add application
+          </button>
+        )}
+      </div>
+      <div role="group" aria-label="Application lists" className="jobtabs">
+        <button
+          aria-pressed={params.get("view") === "finish"}
+          onClick={() => setParams({ view: "finish" })}
+        >
+          To finish
+        </button>
+        <button
+          aria-pressed={params.get("view") !== "finish"}
+          onClick={() => setParams({})}
+        >
+          Submitted
         </button>
       </div>
-      <GhostReview />
-      <section className="card">
-        <div className="section-heading">
-          <h2>
-            Your opportunities{" "}
-            <span className="count">{query.data?.total ?? 0}</span>
-          </h2>
-          <div className="actions">
-            <button onClick={exportCsv}>
-              <Download size={16} /> Export
-            </button>
-            <label className="button">
-              <Upload size={16} /> Import CSV
-              <input
-                className="sr-only"
-                type="file"
-                accept=".csv"
-                onChange={(e) => {
-                  void importCsv(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </div>
-        </div>
-        <p className="fine-print">
-          CSV headers: company, role, status, appliedDate, location, salary,
-          jobLink, notes. Dates: YYYY-MM-DD. Maximum 500 rows per import.
-        </p>
-        <div className="filters">
-          <label className="search-field">
-            <span>
-              <Search size={14} /> Search
-            </span>
-            <input
-              placeholder="Company or role…"
-              value={search}
-              onChange={(e) => {
-                filter("search", e.target.value);
-              }}
-            />
-          </label>
-          <label>
-            Status
-            <select
-              value={params.get("status") ?? ""}
-              onChange={(e) => filter("status", e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {statuses.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Location
-            <input
-              placeholder="Any location"
-              value={params.get("location") ?? ""}
-              onChange={(e) => filter("location", e.target.value)}
-            />
-          </label>
-          <label>
-            From
-            <input
-              type="date"
-              value={params.get("from") ?? ""}
-              onChange={(e) => filter("from", e.target.value)}
-            />
-          </label>
-          <label>
-            To
-            <input
-              type="date"
-              value={params.get("to") ?? ""}
-              onChange={(e) => filter("to", e.target.value)}
-            />
-          </label>
-          <label>
-            Sort
-            <select
-              value={params.get("sort") ?? "appliedDate"}
-              onChange={(e) => filter("sort", e.target.value)}
-            >
-              <option value="appliedDate">Applied date</option>
-              <option value="company">Company</option>
-              <option value="role">Role</option>
-              <option value="status">Status</option>
-              <option value="updatedAt">Last updated</option>
-            </select>
-          </label>
-          <label>
-            Order
-            <select
-              value={params.get("direction") ?? "desc"}
-              onChange={(e) => filter("direction", e.target.value)}
-            >
-              <option value="desc">Descending</option>
-              <option value="asc">Ascending</option>
-            </select>
-          </label>
-        </div>
-        {activeFilters.length > 0 && (
-          <div className="active-filters" aria-label="Active filters">
-            {activeFilters.map(([key, label]) => (
-              <button
-                className="filter-chip"
-                key={key}
-                onClick={() => filter(key, "")}
-                aria-label={`Remove ${label.toLowerCase()} filter`}
-              >
-                {label}: {params.get(key)} <X size={13} aria-hidden="true" />
-              </button>
-            ))}
-            <button onClick={() => setParams(new URLSearchParams())}>
-              Reset filters
-            </button>
-          </div>
-        )}
-        {query.isPending ? (
-          <Loading />
-        ) : query.isError ? (
-          <ErrorState error={query.error} retry={() => query.refetch()} />
-        ) : (
-          <>
-            <ApplicationsTable
-              applications={query.data.items}
-              onSchedule={setScheduling}
-              onEdit={setEditing}
-              onDelete={setDeleting}
-              onStatusChange={(id, status) =>
-                statusUpdate.mutate({ id, status })
-              }
-              pendingId={
-                statusUpdate.isPending ? statusUpdate.variables.id : undefined
-              }
-            />
-            <div className="pagination">
-              <span>
-                {query.data.total} applications · Page {query.data.page} of{" "}
-                {Math.max(1, query.data.totalPages)}
-              </span>
+      {params.get("view") === "finish" ? (
+        <Queue />
+      ) : (
+        <>
+          <GhostReview />
+          <section className="card">
+            <div className="section-heading">
+              <h2>
+                Your opportunities{" "}
+                <span className="count">{query.data?.total ?? 0}</span>
+              </h2>
               <div className="actions">
-                <button
-                  disabled={filters.page <= 1 || query.isFetching}
-                  onClick={() => {
-                    params.set("page", String(filters.page - 1));
-                    setParams(params);
-                  }}
-                >
-                  Previous
+                <button onClick={exportCsv}>
+                  <Download size={16} /> Export
                 </button>
-                <button
-                  disabled={
-                    filters.page >= query.data.totalPages || query.isFetching
-                  }
-                  onClick={() => {
-                    params.set("page", String(filters.page + 1));
-                    setParams(params);
-                  }}
-                >
-                  Next
-                </button>
+                <label className="button">
+                  <Upload size={16} /> Import CSV
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept=".csv"
+                    onChange={(e) => {
+                      void importCsv(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               </div>
             </div>
-          </>
-        )}
-      </section>
+            <details>
+              <summary>CSV import format</summary>
+              <p className="fine-print">
+                CSV headers: company, role, status, appliedDate, location,
+                salary, jobLink, notes. Dates: YYYY-MM-DD. Maximum 500 rows per
+                import.
+              </p>
+            </details>
+            <div className="filters">
+              <label className="search-field">
+                <span>
+                  <Search size={14} /> Search
+                </span>
+                <input
+                  placeholder="Company or role…"
+                  value={search}
+                  onChange={(e) => {
+                    filter("search", e.target.value);
+                  }}
+                />
+              </label>
+              <label>
+                Status
+                <select
+                  value={params.get("status") ?? ""}
+                  onChange={(e) => filter("status", e.target.value)}
+                >
+                  <option value="">All statuses</option>
+                  {statuses.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                aria-expanded={expanded}
+                onClick={() => expand(!expanded)}
+              >
+                Filters & sorting
+              </button>
+              {expanded && (
+                <>
+                  <label>
+                    Location
+                    <input
+                      placeholder="Any location"
+                      value={params.get("location") ?? ""}
+                      onChange={(e) => filter("location", e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    From
+                    <input
+                      type="date"
+                      value={params.get("from") ?? ""}
+                      onChange={(e) => filter("from", e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    To
+                    <input
+                      type="date"
+                      value={params.get("to") ?? ""}
+                      onChange={(e) => filter("to", e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Sort
+                    <select
+                      value={params.get("sort") ?? "appliedDate"}
+                      onChange={(e) => filter("sort", e.target.value)}
+                    >
+                      <option value="appliedDate">Applied date</option>
+                      <option value="company">Company</option>
+                      <option value="role">Role</option>
+                      <option value="status">Status</option>
+                      <option value="updatedAt">Last updated</option>
+                    </select>
+                  </label>
+                  <label>
+                    Order
+                    <select
+                      value={params.get("direction") ?? "desc"}
+                      onChange={(e) => filter("direction", e.target.value)}
+                    >
+                      <option value="desc">Descending</option>
+                      <option value="asc">Ascending</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+            {activeFilters.length > 0 && (
+              <div className="active-filters" aria-label="Active filters">
+                {activeFilters.map(([key, label]) => (
+                  <button
+                    className="filter-chip"
+                    key={key}
+                    onClick={() => filter(key, "")}
+                    aria-label={`Remove ${label.toLowerCase()} filter`}
+                  >
+                    {label}: {params.get(key)}{" "}
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                ))}
+                <button onClick={() => setParams(new URLSearchParams())}>
+                  Reset filters
+                </button>
+              </div>
+            )}
+            {query.isPending ? (
+              <Loading />
+            ) : query.isError ? (
+              <ErrorState error={query.error} retry={() => query.refetch()} />
+            ) : (
+              <>
+                <ApplicationsTable
+                  applications={query.data.items}
+                  onSchedule={setScheduling}
+                  onEdit={setEditing}
+                  onDelete={setDeleting}
+                  onStatusChange={(id, status) =>
+                    statusUpdate.mutate({ id, status })
+                  }
+                  pendingId={
+                    statusUpdate.isPending
+                      ? statusUpdate.variables.id
+                      : undefined
+                  }
+                />
+                <div className="pagination">
+                  <span>
+                    {query.data.total} applications · Page {query.data.page} of{" "}
+                    {Math.max(1, query.data.totalPages)}
+                  </span>
+                  <div className="actions">
+                    <button
+                      disabled={filters.page <= 1 || query.isFetching}
+                      onClick={() => {
+                        params.set("page", String(filters.page - 1));
+                        setParams(params);
+                      }}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      disabled={
+                        filters.page >= query.data.totalPages ||
+                        query.isFetching
+                      }
+                      onClick={() => {
+                        params.set("page", String(filters.page + 1));
+                        setParams(params);
+                      }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        </>
+      )}
       {scheduling && (
         <EventForm
           application={scheduling}
@@ -380,17 +428,27 @@ export default function Applications() {
             (duplicates.data.total ? (
               <>
                 <p>
-                  Careerpath already has a record with this job link. Review or
-                  update it below.
+                  Careerpath found this job link or LinkedIn job ID. Check the
+                  employer and role before updating.
                 </p>
-                {duplicates.data.items.map((application) => (
-                  <button
-                    key={application.id}
-                    onClick={() => setEditing(application)}
-                  >
-                    Edit {application.company} · {application.role}
-                  </button>
-                ))}
+                {duplicates.data.items.map((application) =>
+                  recordedCompany &&
+                  application.company.trim().toLowerCase() !==
+                    recordedCompany ? (
+                    <p role="alert" key={application.id}>
+                      Employer mismatch with {application.company} ·{" "}
+                      {application.role}. Check the original link and company in
+                      Apply Kit.
+                    </p>
+                  ) : (
+                    <button
+                      key={application.id}
+                      onClick={() => setEditing(application)}
+                    >
+                      Edit {application.company} · {application.role}
+                    </button>
+                  ),
+                )}
               </>
             ) : (
               <>

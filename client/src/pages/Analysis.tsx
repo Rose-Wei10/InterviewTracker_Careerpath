@@ -1,3 +1,4 @@
+import { useJobs } from "./SavedJobs";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -37,6 +38,14 @@ export default function Analysis() {
   const [resumeId, setResumeId] = useState(params.get("resumeId") ?? ""),
     [text, setText] = useState(""),
     [description, setDescription] = useState("");
+  const saved = useJobs().data?.find((j) => j.id === params.get("savedJob"));
+  const initialized = useRef("");
+  useEffect(() => {
+    if (saved && initialized.current !== saved.id) {
+      initialized.current = saved.id;
+      setDescription((v) => v || saved.details.jobDescription || "");
+    }
+  }, [saved]);
   const [applicationId, setApplicationId] = useState(
       params.get("applicationId") ?? "",
     ),

@@ -22,6 +22,12 @@ export interface Application {
   jobDescription?: string | null;
   createdAt: string;
   updatedAt: string;
+  emailUpdates?: {
+    id: string;
+    subject: string;
+    receivedAt: string;
+    category: string;
+  }[];
   activities?: Activity[];
   interviews?: Interview[];
   events?: CalendarEvent[];
@@ -54,6 +60,7 @@ export interface Resume {
   version: number;
   size?: number;
   originalName?: string;
+  _count?: { applications: number };
 }
 export interface Page<T> {
   items: T[];

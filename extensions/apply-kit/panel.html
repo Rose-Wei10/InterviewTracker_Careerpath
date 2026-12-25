@@ -10,7 +10,7 @@
       <h1>Careerpath Apply Kit</h1>
       <p>Review saved answers for this application.</p>
     </header>
-    <main><details><summary>Saved jobs</summary><div id="saved-jobs"></div></details>
+    <main><details><summary>Saved jobs</summary><button id="open-queue">Open To finish in Careerpath</button><div id="saved-jobs"></div></details>
       <section class="card">
         <button id="connect-kit">Connect Careerpath</button>
 <p>Keep your signed-in Apply Kit tab open to refresh answers on scans. Forget clears this session.</p>
@@ -42,11 +42,24 @@
         aria-label="Frame scan progress"
         aria-live="polite"
       ></section>
+      <section id="review" class="card" hidden>
+        <h2>Application review</h2>
+        <p id="pause" role="alert"></p>
+        <button id="no-receipt" hidden>I checked and found no receipt</button>
+        <div id="documents"></div>
+        <details><summary>Set intended résumé for this job</summary>
+          <label>Filename<input id="intended-file" autocomplete="off"></label>
+          <label>Upload date as displayed<input id="intended-date" autocomplete="off"></label>
+          <button id="set-file">Remember for this job</button>
+        </details>
+        <details id="questions"><summary>Unresolved questions</summary><div id="unresolved"></div></details>
+        <a id="recover" target="_blank" rel="noopener noreferrer">Open original job</a>
+      </section>
       <section id="fields" aria-label="Field suggestions"></section>
       <section id="checklist" class="card" hidden></section>
       <p id="receipt-candidate" role="status" hidden></p>
       <details id="track" class="card" hidden>
-        <summary>Record an application after submission</summary>
+        <summary>Save for later or record an application</summary>
         <label>Company<input id="company" /></label
         ><label>Role<input id="role" /></label
         ><label>Location<input id="location" /></label

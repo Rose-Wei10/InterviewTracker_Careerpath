@@ -116,3 +116,42 @@ test("form observation detects delayed iframe controls including open shadow roo
   globalThis.careerpathFormObserver.disconnect();
   window.close();
 });
+
+import { jobLink, pauseReason } from "./review.mjs";
+test("recover the job permalink without retaining a temporary application URL", () => {
+  expect(
+    jobLink(
+      "https://www.linkedin.com/jobs/search/?currentJobId=123&trackingId=abc",
+    ),
+  ).toBe("https://www.linkedin.com/jobs/view/123/");
+  expect(
+    jobLink(
+      "https://www.linkedin.com/jobs/view/engineer-at-example-123/apply/",
+    ),
+  ).toBe("https://www.linkedin.com/jobs/view/123/");
+  expect(jobLink("https://www.linkedin.com/jobs/apply/")).toBe("");
+});
+test("pause before inspecting a rate-limited or uploading form", async () => {
+  for (const reason of ["limited", "pending"]) {
+    const executeScript = vi
+      .fn()
+      .mockResolvedValue([
+        {
+          documentId: "x",
+          result: { url: "https://example.test", embeds: [], [reason]: true },
+        },
+      ]);
+    const scan = await scanFrames(
+      { scripting: { executeScript } },
+      { tabId: 1, isCurrent: () => true, onProgress: () => {} },
+    );
+    expect(executeScript).toHaveBeenCalledTimes(1);
+    expect(pauseReason(scan.progress)).toMatch(/Rate limit|Upload in progress/);
+  }
+  expect(
+    pauseReason([{ resumes: [{ filename: "current.pdf", date: "Dec 5" }] }], {
+      filename: "current.pdf",
+      date: "Dec 23",
+    }),
+  ).toMatch(/mismatch/);
+});

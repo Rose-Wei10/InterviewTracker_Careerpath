@@ -1,4 +1,6 @@
 import { scanFrames, frameInfo, cancelFrameScan, directForm } from "./scan.mjs";
+import { jobLink, pauseReason } from "./review.mjs";
+import { reviewTopic, citizenship } from "./match.mjs";
 import { formControls } from "./controls.mjs";
 import {
   parseBundle,
@@ -40,7 +42,11 @@ function updateCount() {
   $("count").textContent = `${selected.length} fields will be filled`;
   $("manual-count").textContent =
     `${$("checklist").querySelectorAll("input:checked").length} manual reminders checked`;
-  $("fill").disabled = !selected.length || $("scan").disabled;
+  $("fill").disabled = !selected.length || $("scan").disabled || !!page?.pause;
+  if (page?.pause) {
+    $("fill-help").textContent = page.pause;
+    return;
+  }
   $("fill-help").textContent = !state.entries.length
     ? "Load your Apply Kit data first."
     : $("scan").disabled
@@ -52,7 +58,7 @@ function updateCount() {
           : !rows.length && page.fields.every((field) => field.filled)
             ? "All detected fields already have values. Existing answers are preserved."
             : !rows.some((row) => !row.check.disabled)
-              ? "No committed matching options are available. Retry affected fields or complete them on the form."
+              ? "Choose a saved answer or an application-only value, or complete the remaining fields on the form."
               : !selected.length
                 ? "Select an approved answer. Manual reminders never count as autofill selections."
                 : `${selected.length} approved fields will be filled. Review before continuing.`;
@@ -73,11 +79,10 @@ function rememberOriginal(tab) {
   if (!tab?.id) return;
   state.jobOrigins ||= {};
   if (
-    /^https:\/\/(?:www\.)?linkedin\.com\/jobs\/view\/\d+(?:[/?#]|$)/i.test(
-      tab.url || "",
-    )
+    /^https:\/\/(?:www\.)?linkedin\.com\/jobs\//i.test(tab.url || "") &&
+    jobLink(tab.url)
   )
-    state.jobOrigins[tab.id] = tab.url;
+    state.jobOrigins[tab.id] = jobLink(tab.url);
   else if (
     tab.openerTabId &&
     state.jobOrigins[tab.openerTabId] &&
@@ -91,7 +96,90 @@ function focusField(key) {
     ?.querySelector("input[type=checkbox]")
     ?.focus();
 }
+function renderReview() {
+  const job = page.review;
+  const files = page.progress.flatMap((o) => o.resumes || []);
+  const documents = $("documents");
+  documents.replaceChildren();
+  for (const file of files)
+    text(
+      "p",
+      (file.native ? "File input only · " : "Selected résumé · ") +
+        file.filename +
+        " · " +
+        (file.date || "Upload date unavailable"),
+      documents,
+    );
+  if (!files.length)
+    text(
+      "p",
+      "Selected résumé unavailable. Check the employer’s review screen.",
+      documents,
+    );
+  $("intended-file").value = job.filename || "";
+  $("intended-date").value = job.date || "";
+  if (job.filename)
+    text(
+      "strong",
+      "Intended · " + job.filename + " · " + (job.date || "Date unspecified"),
+      documents,
+    );
+  $("set-file").onclick = () => {
+    job.filename = $("intended-file").value.trim();
+    job.date = $("intended-date").value.trim();
+    renderReview();
+    updateCount();
+    save();
+  };
+  if (page.progress.some((o) => o.limited)) job.checkReceipt = true;
+  page.pause = pauseReason(page.progress, job);
+  $("no-receipt").hidden =
+    !job.checkReceipt || page.progress.some((o) => o.limited);
+  $("no-receipt").onclick = () => {
+    job.checkReceipt = false;
+    renderReview();
+    updateCount();
+    save();
+  };
+  $("pause").textContent = page.pause;
+  const list = $("unresolved");
+  list.replaceChildren();
+  job.questions ||= [];
+  for (const field of page.fields) {
+    if (!reviewTopic.test(field.label) && !citizenship.test(field.label))
+      continue;
+    const title = (field.context?.trim() || field.label)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!job.questions.some((q) => q.title === title))
+      job.questions.push({ title, done: false });
+  }
+  $("questions").querySelector("summary").textContent =
+    "Unresolved questions (" +
+    job.questions.filter((q) => !q.done).length +
+    ")";
+  for (const q of job.questions) {
+    const label = text("label", "", list);
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = q.done;
+    check.onchange = () => {
+      q.done = check.checked;
+      renderReview();
+      save();
+    };
+    label.append(check, " Reviewed · " + q.title);
+  }
+  $("recover").hidden = !/^https?:\/\//i.test(page.originalUrl || "");
+  $("recover").href = $("recover").hidden ? "" : page.originalUrl;
+}
 function render() {
+  $("review").hidden = !page;
+  if (page) {
+    state.reviews ||= {};
+    page.review = state.reviews["job:" + (page.originalUrl || page.url)] ||= {};
+    renderReview();
+  }
   rows = [];
   $("fields").replaceChildren();
   $("checklist").replaceChildren();
@@ -123,10 +211,18 @@ function render() {
     const { suggested, choices } = suggestions(field, state.entries);
     const entry = state.entries[suggested];
     const option = entry ? optionMatch(field, entry.answer) : null;
-    const completed =
-      !field.invalid &&
-      ((result?.ok && (!field.current || field.current === result.value)) ||
-        field.verified);
+    const expected =
+      page.overrides?.[key] || state.entries[page.sources?.[key] ?? suggested];
+    const conflict =
+      field.filled &&
+      (field.manualReason ||
+        reviewTopic.test(field.label) ||
+        (expected &&
+          (optionMatch(field, expected.answer) || expected.answer) !==
+            field.current));
+    const completed = result
+      ? result.ok
+      : !field.invalid && !conflict && field.verified;
     const ready =
       !completed &&
       !field.filled &&
@@ -184,7 +280,7 @@ function render() {
       );
       continue;
     }
-    if (field.filled) {
+    if (field.filled && !conflict) {
       text(
         "p",
         `Existing value preserved: ${field.current}. Verify it on the form.`,
@@ -196,9 +292,36 @@ function render() {
       }
       continue;
     }
+    if (conflict) {
+      card.classList.add("conflict");
+      text("strong", "Check prefilled answer", card);
+      text("p", "Prefilled: " + field.current, card);
+    }
     if (field.manualReason) {
       text("p", field.manualReason, card);
       continue;
+    }
+    if (conflict || reviewTopic.test(field.label)) {
+      for (const i of choices) {
+        const saved = state.entries[i];
+        text(
+          "p",
+          "Saved · " +
+            saved.prompt +
+            ": " +
+            saved.answer +
+            (saved.reviewedAt
+              ? " · Reviewed " + new Date(saved.reviewedAt).toLocaleDateString()
+              : ""),
+          card,
+        );
+      }
+      if (/\b(gpa|grade point average)\b/i.test(field.label))
+        text(
+          "p",
+          "Choose the institution and degree for this GPA. Leave it blank if unsure.",
+          card,
+        );
     }
     let selected = page.sources?.[key] ?? suggested;
     const preview = text("p", "", card),
@@ -214,7 +337,12 @@ function render() {
         : " Fill this field",
     );
     card.append(label);
-    if (!choices.length && !field.manualReason && !field.demographic) {
+    if (
+      !choices.length &&
+      !field.manualReason &&
+      !field.demographic &&
+      !/gpa|grade point average|years?.*experience/i.test(field.label)
+    ) {
       const add = document.createElement("button");
       add.textContent = "Save this answer to Apply Kit";
       add.onclick = () =>
@@ -254,9 +382,11 @@ function render() {
     card.append(details);
     const drawChoices = () => {
       list.replaceChildren();
-      const order = isDialingCode(field)
-        ? choices
-        : [...new Set([...choices, ...state.entries.keys()])];
+      const order =
+        isDialingCode(field) ||
+        /\bgpa\b|grade point average|years?.*experience/i.test(field.label)
+          ? choices
+          : [...new Set([...choices, ...state.entries.keys()])];
       for (const index of order) {
         const e = state.entries[index];
         if (
@@ -377,30 +507,45 @@ function render() {
         : e
           ? `Source: Apply Kit → ${e.prompt}`
           : "Source: none";
-      exact.textContent = approvedOption
-        ? field.kind === "text"
-          ? "Will enter the proposed text."
-          : `Exact option: ${approvedOption}`
-        : isDialingCode(field)
-          ? "Missing a valid phone country code or matching dialing option. Postal code and residence country are never used."
-          : field.kind === "combo"
-            ? "Open the dropdown on the employer form and rescan to preview its available options."
-            : "No unique matching option is available. Complete on the form or choose another saved answer.";
+      exact.textContent =
+        !e && field.kind === "text"
+          ? ""
+          : approvedOption
+            ? field.kind === "text"
+              ? "Will enter the proposed text."
+              : `Exact option: ${approvedOption}`
+            : isDialingCode(field)
+              ? "Missing a valid phone country code or matching dialing option. Postal code and residence country are never used."
+              : field.kind === "combo"
+                ? "Open the dropdown on the employer form and rescan to preview its available options."
+                : "No unique matching option is available. Complete on the form or choose another saved answer.";
       label.lastChild.textContent = applicationOverride
         ? " I reviewed this application-only answer"
         : field.demographic
           ? " I reviewed this demographic answer for this application"
           : " Fill this field";
-      check.disabled = !approvedOption;
+      if (conflict)
+        label.lastChild.textContent =
+          " Replace this prefilled answer for this job only";
+      check.disabled =
+        !approvedOption ||
+        (field.filled &&
+          (["checkbox", "combo"].includes(field.kind) ||
+            approvedOption === field.current));
+      if (field.filled && ["checkbox", "combo"].includes(field.kind))
+        exact.textContent =
+          "Change the selection directly on the form and rescan.";
       const seasonal = e && graduationSeason(field, e.answer);
       if (seasonal)
         exact.textContent += ` · Employer definition: ${seasonal.definition}. Saved graduation date is unchanged; review individually.`;
       copy.disabled = !e;
       updateCount();
     };
-    check.checked = Object.hasOwn(page.selected || {}, key)
-      ? !!page.selected[key]
-      : ready && clearProfileMatch(field, entry);
+    check.checked = field.filled
+      ? false
+      : Object.hasOwn(page.selected || {}, key)
+        ? !!page.selected[key]
+        : ready && clearProfileMatch(field, entry);
     page.selected ||= {};
     page.selected[key] = check.checked;
     check.onchange = () => {
@@ -438,6 +583,17 @@ function render() {
       retry.onclick = () => retryField(field);
     }
   }
+  const readiness = document.createElement("p");
+  readiness.className = "readiness";
+  readiness.textContent = [
+    page.role || $("role").value,
+    groups[2].querySelectorAll("article").length + " verified",
+    groups[1].querySelectorAll("article").length + " to review",
+    page.pause || page.submissionStatus || "Not confirmed",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  $("fields").prepend(readiness);
   groups.forEach((group) => {
     group.firstChild.textContent += ` (${group.querySelectorAll("article").length})`;
   });
@@ -525,7 +681,7 @@ function render() {
     page.originalUrl && page.originalUrl !== page.url
       ? "Original job link retained. Verify it before saving."
       : "No earlier job URL was observed. Paste the original LinkedIn/job link before recording if this is only the employer form URL.";
-  $("job-link").value = page.originalUrl || page.url;
+  $("job-link").value = page.originalUrl ?? page.url;
   for (const id of ["company", "role", "location", "applied-date"])
     $(id).value =
       page[id] ||
@@ -648,6 +804,7 @@ $("connect-kit").onclick = async () => {
     load();
     render();
     await save();
+    showJobs();
     message("Connected. Return to your application and scan.");
   } catch (e) {
     message(e.message);
@@ -723,7 +880,7 @@ async function scan({ automatic = false } = {}) {
       url: tab.url,
       title: tab.title,
       originalUrl:
-        previous?.originalUrl || state.jobOrigins?.[tab.id] || tab.url,
+        previous?.originalUrl || state.jobOrigins?.[tab.id] || jobLink(tab.url),
       progress,
       warnings: results.flatMap((result) => result.result.warnings || []),
       frames: results.map((r) => ({
@@ -756,6 +913,8 @@ async function scan({ automatic = false } = {}) {
     };
     // Review selection is never carried into a new document or changed question.
     state.pages[key] = page;
+    if (autoSession && progress.some((o) => o.limited))
+      autoSession.enabled = false;
     if (autoSession) {
       autoSession.hadFields ||= page.fields.length > 0;
       if (
@@ -780,6 +939,10 @@ async function scan({ automatic = false } = {}) {
     $("frames").hidden = !frameOrigins.length;
     render();
     await save();
+    if (page.pause) {
+      message(page.pause);
+      return;
+    }
     if (
       generation === scanGeneration &&
       autoSession?.enabled &&
@@ -959,6 +1122,25 @@ async function fillRows(profileOnly) {
     });
     if (tab?.id !== current.tabId || tab.url !== current.url)
       throw Error("The page changed. Scan it before filling.");
+    const observations = await chrome.scripting.executeScript({
+      target: { tabId: current.tabId, allFrames: true },
+      func: frameInfo,
+    });
+    if (current !== page) return;
+    const reason = pauseReason(
+      observations.map((r) => r.result),
+      current.review,
+    );
+    if (reason || current.pause) {
+      if (observations.some((r) => r.result.limited)) {
+        current.review.checkReceipt = true;
+        await save();
+      }
+      current.pause = reason || current.pause;
+      if (autoSession) autoSession.enabled = false;
+      message(current.pause);
+      return;
+    }
     current.results ||= {};
     for (const documentId of new Set(
       selected.map((row) => row.field.documentId),
@@ -976,6 +1158,7 @@ async function fillRows(profileOnly) {
             value: row.value,
             option: row.option,
             before: row.field.current,
+            replace: !!row.field.filled && !profileOnly,
           })),
         ],
       });
@@ -1029,6 +1212,7 @@ $("forget").onclick = async () => {
   });
   load();
   render();
+  await showJobs();
   message("Session answers and progress removed.");
 };
 for (const id of [
@@ -1046,9 +1230,23 @@ for (const id of [
     if (!page) return;
     page[id] = id === "confirmed" ? $(id).checked : $(id).value;
     if (id === "job-link") {
-      page.originalUrl = $(id).value;
+      try {
+        const url = new URL($(id).value);
+        if (
+          !/^https?:$/.test(url.protocol) ||
+          url.username ||
+          url.password ||
+          !jobLink(url.href)
+        )
+          throw Error();
+        page.originalUrl = jobLink(url.href);
+      } catch {
+        message("Enter a permanent HTTP(S) job URL with the job ID.");
+        return;
+      }
       state.jobOrigins ||= {};
-      state.jobOrigins[page.tabId] = $(id).value;
+      state.jobOrigins[page.tabId] = page.originalUrl;
+      render();
     }
     if (id === "submission-status") {
       page.submissionStatus = $(id).value;
@@ -1067,6 +1265,7 @@ for (const id of [
     if (id === "receipt-excerpt") page.receiptExcerpt = $(id).value;
     if (id === "receipt-url") page.receiptUrl = $(id).value;
     if (id === "confirmed") {
+      if (page.confirmed) page.review.checkReceipt = false;
       page.submissionStatus = page.confirmed
         ? "Confirmed submitted"
         : "Not confirmed";
@@ -1078,41 +1277,130 @@ for (const id of [
   };
 $("later").onclick = async () => {
   if (!page) return;
-  const link = $("job-link").value;
-  if (!/^https?:\/\//.test(link)) return message("Enter a job link first.");
-  const savedJobs =
-    (await chrome.storage.local.get("savedJobs")).savedJobs || {};
-  savedJobs[link] = {
-    company: $("company").value,
-    role: $("role").value,
+  const link = page.originalUrl;
+  if (!link || link !== $("job-link").value)
+    return message("Enter a permanent job link first.");
+  const job = {
+    company: $("company").value.trim(),
+    role: $("role").value.trim(),
     location: $("location").value,
+    jobLink: link,
+    salary: page.salary?.slice(0, 100),
+    jobDescription: page.description?.slice(0, 20000),
   };
-  await chrome.storage.local.set({ savedJobs });
-  message("Saved in this browser. Open Saved jobs to return.");
-  showJobs();
+  if (!job.company || !job.role)
+    return message("Enter the company and position first.");
+  const employer = new URL(page.url);
+  if (
+    employer.protocol === "https:" &&
+    !employer.search &&
+    !employer.hash &&
+    !employer.username &&
+    !employer.password &&
+    !/linkedin\.com/.test(employer.hostname)
+  )
+    job.employerLink = employer.href;
+  await storeJob(job);
 };
+async function storeJob(job) {
+  const local = (await chrome.storage.local.get("savedJobs")).savedJobs || {};
+  let remote;
+  if (state.kitTab && state.owner) {
+    try {
+      const [response] = await chrome.scripting.executeScript({
+        target: { tabId: state.kitTab },
+        args: [kitUrl, state.owner, job],
+        func: async (url, owner, job) => {
+          if (location.origin + location.pathname !== url) return;
+          return new Promise((resolve) => {
+            const requestId = crypto.randomUUID();
+            const done = (e) => {
+              clearTimeout(timer);
+              resolve(JSON.parse(e.detail));
+            };
+            const timer = setTimeout(() => {
+              window.removeEventListener("job-result-" + requestId, done);
+              resolve(null);
+            }, 8000);
+            window.addEventListener("job-result-" + requestId, done, {
+              once: true,
+            });
+            window.dispatchEvent(
+              new CustomEvent("careerpath-save-job", {
+                detail: JSON.stringify({ owner, job, requestId }),
+              }),
+            );
+          });
+        },
+      });
+      remote = response?.result;
+    } catch {
+      /* Keep a local copy if the signed-in tab closed. */
+    }
+  }
+  if (remote?.id) {
+    delete local[job.jobLink];
+    message("Saved to Careerpath · To finish");
+  } else {
+    local[job.jobLink] = {
+      company: job.company,
+      role: job.role,
+      location: job.location,
+      employerLink: job.employerLink,
+      owner: state.owner,
+    };
+    message(
+      (remote?.error || "Connection unavailable.") +
+        " Saved locally. Import from Saved jobs after reconnecting.",
+    );
+  }
+  await chrome.storage.local.set({ savedJobs: local });
+  await showJobs();
+}
+$("open-queue").onclick = () =>
+  chrome.tabs.create({
+    url: new URL("/applications?view=finish", kitUrl).href,
+  });
 async function showJobs() {
   const list = $("saved-jobs");
   list.replaceChildren();
   for (const [link, job] of Object.entries(
     (await chrome.storage.local.get("savedJobs")).savedJobs || {},
   )) {
+    if (job.owner && job.owner !== state.owner) continue;
     const button = document.createElement("button");
     button.textContent =
-      [job.company, job.role].filter(Boolean).join(" · ") || link;
+      "Local · " + [job.company, job.role].filter(Boolean).join(" · ") || link;
     button.onclick = () => chrome.tabs.create({ url: link });
     list.append(button);
+    if (state.kitTab) {
+      const add = text("button", "Import into Careerpath", list);
+      add.onclick = () =>
+        storeJob({
+          company: job.company,
+          role: job.role,
+          location: job.location,
+          jobLink: link,
+          employerLink: job.employerLink,
+        });
+    }
   }
 }
-showJobs();
 $("record").onclick = () => {
   try {
     if (!page?.confirmed) return;
     const url = new URL($("job-link").value);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password)
       throw Error();
+    if (
+      /^(www\.)?linkedin\.com$/i.test(url.hostname) &&
+      (!jobLink(url.href) || !$("company").value.trim())
+    )
+      return message(
+        "Enter the employer and original LinkedIn job URL with its job ID.",
+      );
     const destination = new URL("/applications", state.origin);
-    destination.searchParams.set("recordLink", url.href);
+    destination.searchParams.set("recordLink", jobLink(url.href));
     for (const id of ["company", "role", "location", "applied-date"])
       destination.searchParams.set(`record-${id}`, $(id).value);
     const source = new URL($("receipt-url").value);
@@ -1138,6 +1426,7 @@ $("record").onclick = () => {
 };
 const saved = await chrome.storage.session.get("applyKit");
 if (saved.applyKit) state = saved.applyKit;
+await showJobs();
 const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
 rememberOriginal(active);
 await save();
@@ -1205,6 +1494,23 @@ setInterval(async () => {
       results.map((result) => result.result),
       current,
     );
+    const reason = pauseReason(
+      results.map((r) => r.result),
+      current.review,
+    );
+    if (reason) {
+      if (results.some((r) => r.result.limited)) {
+        current.review.checkReceipt = true;
+        save();
+      }
+      current.pause = reason;
+      $("pause").textContent = reason;
+      updateCount();
+      if (results.some((r) => r.result.limited)) {
+        if (autoSession) autoSession.enabled = false;
+        return;
+      }
+    }
     const changed =
       results.length !== current.frames.length ||
       results.some(

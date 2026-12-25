@@ -192,3 +192,26 @@ button:hover:not(:disabled) {
   background: var(--accent);
   color: var(--ground);
 }
+#review {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+#review h2 {
+  margin: 0;
+}
+#review label,
+article > label {
+  display: block;
+  margin: 6px 0;
+}
+#pause,
+#recover,
+.conflict strong {
+  color: var(--accent);
+  font-weight: 650;
+}
+.conflict {
+  border-inline-start: 4px solid var(--accent);
+}
+.readiness{padding:10px;border-left:3px solid #9583ed;background:#9583ed19;font-weight:600}

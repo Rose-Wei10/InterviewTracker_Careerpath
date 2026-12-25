@@ -45,9 +45,114 @@ export function frameInfo() {
           el.textContent,
         ),
     );
+  const visible = (el) =>
+    el.getClientRects().length && !el.closest("[hidden],[aria-hidden=true]");
+  const status = roots
+    .flatMap((root) => [
+      ...root.querySelectorAll(
+        "h1,h2,p,[role=status],[role=alert],progress,[role=progressbar]",
+      ),
+    ])
+    .filter(visible);
+  const limited = status.some((el) =>
+    /too many requests|rate limit exceeded|application limit reached|daily (?:application|easy apply) limit/i.test(
+      el.textContent,
+    ),
+  );
+  const pending =
+    status.some(
+      (el) =>
+        /\b(uploading|processing (?:your )?(?:file|resume|résumé))\b/i.test(
+          el.textContent,
+        ) ||
+        (el.matches("progress,[role=progressbar]") &&
+          /upload/i.test(el.getAttribute("aria-label") || "") &&
+          (el.tagName === "PROGRESS"
+            ? el.position < 1
+            : !el.hasAttribute("aria-valuenow") ||
+              Number(el.getAttribute("aria-valuenow")) <
+                Number(el.getAttribute("aria-valuemax") || 100))),
+    ) ||
+    fields.some((el) => el.type === "file" && el.closest("[aria-busy=true]"));
+  const resumes = [];
+  const nativeFiles = fields
+    .filter(
+      (el) =>
+        el.type === "file" &&
+        /r[eé]sum[eé]|\bcv\b/i.test(
+          [
+            el.name,
+            el.id,
+            el.getAttribute("aria-label"),
+            ...[...(el.labels || [])].map((l) => l.textContent),
+          ].join(" "),
+        ),
+    )
+    .flatMap((el) =>
+      [...(el.files || [])].map((file) => ({
+        filename: file.name,
+        date: "",
+        native: true,
+      })),
+    );
+  for (const root of roots) {
+    const selected = root.querySelectorAll(
+      "input[type=radio]:checked,[aria-checked=true],[aria-selected=true],[data-selected=true]",
+    );
+    const areas = [...selected].flatMap((el) => [
+      ...(el.labels || []),
+      el.closest("li,article,[class*=resume],label"),
+    ]);
+    for (const heading of root.querySelectorAll(
+      "h2,h3,h4,legend,dt,[class*=resume],[class*=document-card]",
+    )) {
+      if (
+        !visible(heading) ||
+        !/r[eé]sum[eé]|\bcv\b/i.test(heading.textContent)
+      )
+        continue;
+      const block =
+        heading.closest("section,fieldset,li,article,dl") ||
+        heading.parentElement;
+      if (block && !block.querySelector("[role=radio],input[type=radio]"))
+        areas.push(block);
+    }
+    for (const area of areas) {
+      if (!area || !visible(area)) continue;
+      const content = area.innerText || area.textContent;
+      const files = content.match(/[^\n<>]{1,180}\.(?:pdf|docx?)\b/gi);
+      if (files?.length !== 1) continue;
+      const filename = files[0]
+        .replace(/^(?:selected |uploaded )?(?:résumé|resume|cv)\s*:\s*/i, "")
+        .trim();
+      const date =
+        content.match(
+          /(?:uploaded|added)(?: on)?\s*:?\s*([^\n·|]{1,40})/i,
+        )?.[1] ||
+        area.querySelector("time")?.textContent ||
+        content.match(
+          /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2},? \d{4}\b/i,
+        )?.[0] ||
+        "";
+      if (
+        !resumes.some(
+          (item) => item.filename === filename && item.date === date,
+        )
+      )
+        resumes.push({ filename, date });
+    }
+  }
   return {
-    fieldSignature: JSON.stringify(
+    limited,
+    pending,
+    resumes: resumes.length ? resumes : nativeFiles,
+    fieldSignature: JSON.stringify([
+      limited,
+      pending,
+      resumes,
       fields.map((el) => [
+        el.type === "file" ? el.files?.[0]?.name : undefined,
+        !!el.getClientRects().length,
         el.tagName,
         el.type,
         el.id,
@@ -57,7 +162,7 @@ export function frameInfo() {
           .map((label) => label.textContent.slice(0, 180))
           .join(" "),
       ]),
-    ),
+    ]),
     visibleFieldCount: visibleFields.length,
     receiptCandidate: receipt?.textContent.trim().slice(0, 500) || "",
     url: location.href,
@@ -140,6 +245,9 @@ export async function scanFrames(
         documentId: frame.documentId,
         url: frame.result.url,
         state: "waiting",
+        limited: frame.result.limited,
+        pending: frame.result.pending,
+        resumes: frame.result.resumes,
         fieldSignature: frame.result.fieldSignature,
         visibleFieldCount: frame.result.visibleFieldCount,
       });
@@ -154,6 +262,11 @@ export async function scanFrames(
             "Frame access is not granted or the browser blocked this document.",
         });
     onProgress([...progress]);
+    if (frames.some((frame) => frame.result.limited || frame.result.pending)) {
+      for (const row of progress)
+        if (row.state === "waiting") row.state = "paused";
+      return { results, progress };
+    }
     let index = 0;
     await Promise.all(
       [0, 1].map(async () => {

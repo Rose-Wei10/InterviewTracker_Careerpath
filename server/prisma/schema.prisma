@@ -6,6 +6,7 @@ datasource db {
   url = env("DATABASE_URL")
 }
 model User {
+  savedJobs SavedJob[]
   id String @id
   email String?
   applications JobApplication[]
@@ -159,4 +160,15 @@ model ApplyKitEntry {
   updatedAt DateTime @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@unique([userId, starterKey])
+}
+
+model SavedJob {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identity String
+  details Json
+  updatedAt DateTime @updatedAt
+  applicationId String?
+  @@unique([userId, identity])
 }

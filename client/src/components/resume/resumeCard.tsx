@@ -33,7 +33,9 @@ export default function ResumeCard({
       <h2>{resume.name}</h2>
       <p>{resume.description || "Ready for your next opportunity."}</p>
       <p className="fine-print">
-        {new Date(resume.createdAt).toLocaleDateString()}
+        {resume.originalName} · {resume._count?.applications ?? 0} applications
+        <br />
+        Uploaded {new Date(resume.createdAt).toLocaleDateString()}
         {resume.size ? ` · ${Math.round(resume.size / 1024)} KB` : ""}
       </p>
       <div className="actions">
