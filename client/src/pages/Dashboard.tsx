@@ -45,7 +45,7 @@ export default function Dashboard() {
     return `/applications?${params}`;
   }
   const emailUpdates = useQuery({
-    queryKey: ["overview-inbox", api.userId],
+    queryKey: ["email-updates", api.userId],
     queryFn: () =>
       api.get<{
         pending: number;
